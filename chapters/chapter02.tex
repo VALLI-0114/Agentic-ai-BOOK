@@ -1,0 +1,625 @@
+% =============================================================================
+% chapter02.tex -- Chapter 2: Intelligent Agents: PEAS, Types and Architectures
+% =============================================================================
+\chapter{Intelligent Agents: PEAS, Types and Architectures}
+\label{ch:intelligent_agents}
+
+\begin{learningobjectives}[Chapter 2 Learning Objectives (\cotag{CO1})]
+\textbf{Prerequisites:} Chapter~1 (definition of AI agents, autonomy levels) and basic Python data structures.\\
+\textbf{Why This Chapter Matters:} Before adopting Large Language Models or agent frameworks, every engineer must know how to specify an agent formally (PEAS), classify its operating environment, and choose an appropriate internal architecture.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Define rationality, percept sequences, performance measures, and the four components of the PEAS framework.
+    \item \bloomtag{L2}{Understand} Classify task environments across six standard dimensions (observability, determinism, episodicity, dynamism, discreteness, and agency).
+    \item \bloomtag{L3}{Apply} Construct PEAS specifications and select among simple reflex, model-based, goal-based, utility-based, and learning agent designs.
+    \item \bloomtag{L4}{Analyze} Compare reactive (subsumption), deliberative (BDI), and hybrid architectures, and map BDI mental states to modern LLM agents without conceptual retrofitting.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Rational Agents and Performance Measures}
+\label{sec:rational_agents}
+
+\index{Rational Agent}
+\index{Performance Measure}
+A \textbf{rational agent} is an entity that selects actions expected to maximize its performance measure, given the evidence provided by its percept sequence and whatever built-in knowledge it possesses \cite{russell2020aima}. In classical artificial intelligence, an agent is modeled as a system that continuously perceives its environment through \textbf{sensors} and acts upon that environment through \textbf{actuators}. Mathematically, an agent's behavior is described by an \emph{agent function} mapping every possible percept sequence $\mathcal{P}^*$ to an action $a \in \mathcal{A}$:
+\begin{equation}
+f: \mathcal{P}^* \to \mathcal{A}
+\label{eq:agent_function}
+\end{equation}
+Inside a real system, this abstract mapping is implemented by an \emph{agent program} running on a physical or software architecture. Distinguishing the \textbf{agent function} (the mathematical specification of \emph{what} behavior is desired for every possible percept sequence) from the \textbf{agent program} (the concrete algorithm executing on CPU/GPU hardware) clarifies a key engineering principle: we could theoretically implement any agent function using a giant lookup table mapping every sequence $p_1, p_2, \dots, p_t$ to an action $a_t$. However, such a table fails completely in practice because its size explodes combinatorially as $|\mathcal{P}|^T$ over horizon $T$. Even for a modest Campus Assistant observing just $|\mathcal{P}| = 1{,}000$ distinct API/chat states across a 10-turn conversation, an exhaustive table would require $10^{30}$ entries---far exceeding all storage on Earth. Real agent programs instead compute $f$ compactly using state transitions, search, utility equations, or learned neural policies.
+
+\begin{keyconcept}[Rationality vs.\ Omniscience]
+\textbf{Rationality} is not \textbf{omniscience} (knowing the true future outcome of every action) nor \textbf{perfection} (always achieving the ideal result). An omniscient entity knows what will actually happen; a rational agent maximizes \emph{expected} performance based strictly on what it has perceived so far, its prior knowledge, and its bounded computational resources (\emph{bounded rationality}).
+\end{keyconcept}
+
+Four factors determine what is rational at any moment:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item The \textbf{performance measure} that defines the criterion of success.
+    \item The agent's \textbf{prior knowledge} of the environment.
+    \item The \textbf{actions} that the agent can perform.
+    \item The agent's \textbf{percept sequence} observed up to the present moment.
+\end{enumerate}
+
+Designing the performance measure carefully is vital because agents optimize what you measure, not necessarily what you vaguely intend. For example, a Campus Assistant Agent scored solely on ``number of tickets closed per hour'' might close student queries prematurely without solving them; a balanced performance measure combines resolution accuracy, student satisfaction, policy compliance, and latency.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig2_0.jpg}
+    \caption{Overview of Rational Agents: Sensors, Internal Reasoning, Actuators, and Performance Feedback}
+    \label{fig:rational_agents_overview}
+\end{figure}
+
+\section{The PEAS Framework}
+\label{sec:peas_framework}
+
+\index{PEAS Framework}
+To specify an intelligent agent rigorously before writing code, Russell and Norvig \cite{russell2020aima} introduced the \textbf{PEAS} framework, which characterizes any task environment across four dimensions:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{P --- Performance Measure:} Objective criteria quantifying how well the agent achieves its goals (e.g., accuracy, safety, cost, latency, regulatory compliance).
+    \item \textbf{E --- Environment:} The external digital or physical world in which the agent operates, including users, databases, APIs, obstacles, or peer agents.
+    \item \textbf{A --- Actuators:} The mechanisms through which the agent effects changes in the environment (e.g., robotic grippers, REST API writes, SQL updates, UI clicks, text replies).
+    \item \textbf{S --- Sensors:} The inputs through which the agent observes environmental state (e.g., LiDAR frames, HTTP responses, DOM trees, database read queries, user prompts).
+\end{itemize}
+
+\begin{keyconcept}[PEAS Engineering Checklist and Goodhart's Law]
+Before implementing tools or prompts, engineers must guard against \textbf{Goodhart's Law}: \emph{``When a measure becomes a target, it ceases to be a good measure.''} In our Campus Assistant example, maximizing a raw \texttt{tickets\_closed\_per\_hour} counter gives the agent a perverse incentive to issue vague replies and mark tickets resolved prematurely. An effective PEAS Performance Measure therefore combines \emph{quality} (verified factual accuracy against ordinances), \emph{safety} (zero unauthorized writes to student ledgers), \emph{efficiency} (end-to-end latency and token budget), and \emph{user-verified resolution} (confirmed task completion without rapid reopenings).
+\end{keyconcept}
+
+Each PEAS dimension forces an architectural decision early in design:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item Specifying \textbf{P} defines the telemetry metrics and LLM-judge criteria evaluated offline (Chapter~12).
+    \item Specifying \textbf{E} exposes hidden actors, external API outages, and regulatory constraints such as DPDP consent boundaries.
+    \item Specifying \textbf{A} clarifies the exact API endpoints and privilege scopes granted to the agent---separating safe \emph{read-only} actuators from high-risk \emph{state-mutating} actuators requiring HITL confirmation.
+    \item Specifying \textbf{S} reveals where the agent can become blind: if the agent's sensors omit a student's fee-hold table, no amount of clever prompting can prevent policy errors.
+\end{enumerate}
+
+Table~\ref{tab:peas_examples} applies PEAS to four domains, including our running Campus Assistant Agent.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{PEAS Specifications Across Classical, Physical, and LLM-Based Agent Domains}
+\label{tab:peas_examples}
+\begin{tabularx}{\textwidth}{p{2.5cm}XXXX}
+\toprule
+\textbf{Agent} & \textbf{Performance Measure} & \textbf{Environment} & \textbf{Actuators} & \textbf{Sensors} \\
+\midrule
+\textbf{Autonomous Taxi} & Safe arrival, trip time, legal compliance, fuel efficiency, passenger comfort & Public roads, traffic, pedestrians, weather, GPS signals & Steering, accelerator, brake, turn signals, voice UI & Cameras, LiDAR, radar, speedometer, GPS, microphone \\
+\addlinespace
+\textbf{Medical Triage Agent} & Diagnostic recall, zero unsafe advice, low escalation latency, privacy & Patients, EHR database, clinical guidelines, doctors & Triage recommendation, doctor alert, appointment API & Patient symptom text, vital sensors, lab PDFs, EHR query \\
+\addlinespace
+\textbf{Smart Grid Controller} & Grid frequency stability, zero blackouts, renewable utilization, cost & Power lines, substations, solar/wind generators, meters & Circuit breakers, battery dispatch commands, price signals & Smart meter telemetry, frequency sensors, weather feeds \\
+\addlinespace
+\textbf{Campus Assistant (Running Example)} & Policy accuracy, task completion rate, zero unauthorized writes, response time & Students, faculty, university ERP/LMS, academic calendar, ordinances & Text replies, calendar booking API, email/SMS notification, ticket creation & Student chat/voice input, SQL read results, RAG document chunks, API status codes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Environment and Perception: Properties of Task Environments}
+\label{sec:env_perception}
+
+\index{Task Environment Properties}
+\index{Perception Pipeline}
+In Agentic AI, the environment spans both physical substrates (vehicles, drones, laboratory instruments) and digital landscapes (enterprise APIs, relational databases, web browsers). \textbf{Perception} is the active pipeline through which raw environmental signals are converted into structured internal state representations:
+\cyclebox{Sensing $\longrightarrow$ Preprocessing $\longrightarrow$ Interpretation $\longrightarrow$ State Representation}
+
+Unlike single-turn chatbots, autonomous agents operate over extended horizons and must filter noise, align multimodal signals, and guard against adversarial inputs (Figure~\ref{fig:env_perception} and Table~\ref{tab:dimensions_env_perception}). Walking through the four stages of this perception pipeline clarifies where failures occur in deployed systems:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Sensing:} Capturing raw bytes---audio waveforms from a microphone, pixel frames from a camera, HTML DOM trees from Chrome, or raw JSON strings from an ERP REST endpoint.
+    \item \textbf{Preprocessing:} Removing irrelevant signal clutter before reasoning---denoising microphone audio, compressing verbose HTML into accessibility trees so context windows are not exhausted, and sanitizing suspicious embedded HTML comments.
+    \item \textbf{Interpretation:} Extracting semantic structure from cleaned inputs via Named Entity Recognition, OCR, Bhashini voice-to-text transcription, or multimodal vision-language encoders.
+    \item \textbf{State Representation:} Updating a typed working-memory object (e.g., recording \texttt{fee\_status="PAID"}, \texttt{confidence=0.96}) that persists cleanly across decision steps.
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig2_1.jpg}
+    \caption{Environment and Perception in Agentic AI}
+    \label{fig:env_perception}
+\end{figure}
+
+Classical AI categorizes task environments along six core structural axes \cite{russell2020aima}, which directly dictate how complex our agent architecture must be:
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Fully Observable vs.\ Partially Observable:} An environment is \emph{fully observable} if sensors expose the complete state needed to choose an action (e.g., a chess board). Most real-world agentic tasks---such as web browsing, API orchestration, or student advising---are \emph{partially observable} because hidden server states, unstated user constraints, or unobserved system failures exist.
+    \item \textbf{Single-Agent vs.\ Multi-Agent:} Whether other entities in the environment also pursue goals (either cooperatively, as in a research team, or competitively, as in algorithmic trading or cybersecurity defense).
+    \item \textbf{Deterministic vs.\ Stochastic:} An environment is \emph{deterministic} if the next state is uniquely determined by the current state and action. API rate limits, network timeouts, human replies, and noisy physical sensors make most agent environments \emph{stochastic}.
+    \item \textbf{Episodic vs.\ Sequential:} In \emph{episodic} tasks (e.g., classifying independent images), one decision does not affect future episodes. In \emph{sequential} tasks (e.g., multi-step debugging or planning a semester timetable), current actions alter future options and rewards.
+    \item \textbf{Static vs.\ Dynamic:} A \emph{static} environment does not change while the agent is thinking (e.g., solving a crossword). A \emph{dynamic} environment changes continuously during deliberation (e.g., live traffic, stock order books, or shared enterprise databases).
+    \item \textbf{Discrete vs.\ Continuous:} Whether states, time, percepts, and actions are finite/countable (e.g., discrete API calls, grid cells) or continuous real-valued quantities (e.g., robot joint torques, battery voltage).
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Advanced Dimensions of Perception in Modern Agentic AI}
+\label{tab:dimensions_env_perception}
+\begin{tabularx}{\textwidth}{p{3cm} X X}
+\toprule
+\textbf{Dimension} & \textbf{Description} & \textbf{Example in Agentic AI} \\
+\midrule
+\textbf{Multi-modal Perception} & Simultaneous processing of text, audio, images, video, and sensor telemetry & Healthcare agent combines EHR text, X-ray images, and vital signs \\
+\addlinespace
+\textbf{Temporal Perception} & Modeling time-series patterns, sequences, and causality & Fraud agent detects anomalous transaction sequences over time \\
+\addlinespace
+\textbf{Spatial Perception} & Understanding 3D geometry, distances, and obstacles & Warehouse robot maps shelf layout using LiDAR and camera fusion \\
+\addlinespace
+\textbf{Social Perception} & Recognizing human intent, urgency, and conversational sentiment & Campus or support agent detects user frustration and escalates \\
+\addlinespace
+\textbf{Contextual Perception} & Grounding inputs in domain rules and institutional policy & Legal/academic agent cross-references clauses against official ordinances \\
+\addlinespace
+\textbf{Self-Perception} & Monitoring internal confidence, token budget, and tool failure rates & Agent detects repeated errors and hands off to human operator \\
+\addlinespace
+\textbf{Adversarial Perception} & Detecting untrusted payloads or prompt-injection attempts & Security guardrail flags hidden instructions inside scraped web pages \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Task Environment Classification Across Six Classical and Modern Agentic Domains}
+\label{tab:env_six_domains}
+\begin{tabularx}{\textwidth}{p{2.3cm}cccccc}
+\toprule
+\textbf{Task Environment} & \textbf{Observable} & \textbf{Agents} & \textbf{Deterministic} & \textbf{Episodic} & \textbf{Static} & \textbf{Discrete} \\
+\midrule
+\textbf{Chess (with clock)} & Fully & Multi & Deterministic & Sequential & Semi-dynamic & Discrete \\
+\textbf{Image Classifier} & Fully & Single & Deterministic & Episodic & Static & Continuous \\
+\textbf{Autonomous Taxi} & Partial & Multi & Stochastic & Sequential & Dynamic & Continuous \\
+\textbf{Medical Triage} & Partial & Multi & Stochastic & Sequential & Dynamic & Continuous \\
+\textbf{Web Browser Agent} & Partial & Single/Multi & Stochastic & Sequential & Dynamic & Discrete \\
+\textbf{Campus Assistant} & Partial & Multi & Stochastic & Sequential & Dynamic & Discrete \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Classical Agent Types}
+\label{sec:classical_agent_types}
+
+\index{Agent Types}
+\index{Simple Reflex Agent}
+\index{Model-Based Agent}
+\index{Goal-Based Agent}
+\index{Utility-Based Agent}
+\index{Learning Agent}
+Russell and Norvig \cite{russell2020aima} classify classical intelligent agents into five progressive designs, each adding greater state awareness, foresight, or adaptability (summarized in Table~\ref{tab:agent_types}).
+
+\begin{enumerate}[leftmargin=*,itemsep=5pt]
+    \item \textbf{Simple Reflex Agents:} Select actions using only the current percept via condition--action (\texttt{if--then}) rules. They require no memory of past states, making them fast and trivial to verify, but they fail whenever the environment is partially observable. \emph{Example:} A thermostat turning on cooling when $T > 26^\circ\text{C}$.
+    \item \textbf{Model-Based Reflex Agents:} Maintain an internal \emph{world model} (state representation) updated over time using knowledge of how the world evolves and how the agent's own actions affect it. This allows operation in partially observable environments. \emph{Example:} A Campus Assistant tracking whether it has already checked a student's fee status during the current session.
+    \item \textbf{Goal-Based Agents:} Combine an internal world model with explicit \textbf{goal information} describing desirable target states. Instead of hardcoding immediate reactions, the agent uses search or planning (Chapter~3) to select action sequences that reach the goal. \emph{Example:} A routing agent finding a path of API calls to reschedule an exam slot.
+    \item \textbf{Utility-Based Agents:} When multiple plans reach a goal---or when outcomes are uncertain---goals alone are insufficient. A utility-based agent maximizes a continuous \textbf{utility function} $U(s)$ mapping states to real-valued desirability, enabling principled trade-offs between conflicting objectives (e.g., minimizing API cost vs.\ minimizing response latency).
+    \item \textbf{Learning Agents:} Add a \textbf{learning element}, \textbf{critic}, and \textbf{problem generator} on top of the performance element so the agent improves its behavior over time from experience and environmental feedback (explored in Chapter~10).
+\end{enumerate}
+
+\subsection{Anatomy of a Model-Based Agent: Transition vs.\ Sensor Models}
+What specifically separates a Simple Reflex agent from a Model-Based agent? Two explicit pieces of world knowledge \cite{russell2020aima}:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Transition Model} ($T(s_t \mid s_{t-1}, a_{t-1})$): Encodes how the world changes independently and in response to the agent's own actions (for example, submitting a hostel repair ticket changes ticket state from \texttt{DRAFT} to \texttt{OPEN}).
+    \item \textbf{Sensor Model} ($O(p_t \mid s_t)$): Encodes how unobservable world states generate observable percepts (for example, an \texttt{HTTP 503} timeout does not guarantee the payment failed---only that confirmation was not received).
+\end{itemize}
+Without both models, a digital agent navigating unstable enterprise APIs risks issuing duplicate financial transactions or repeating already-completed emails whenever a network packet drops.
+
+\subsection{Goal-Based vs.\ Utility-Based Trade-Offs in Practice}
+A Goal-Based agent answers a binary reachability question: \emph{``Does plan $\pi$ achieve \texttt{GoalTest}$(s_{\text{final}}) = \text{True}$?''} While clean for deterministic puzzles, realistic institutional workflows present competing metrics. Suppose three valid action sequences all book an exam slot for student \texttt{22CS101}: Plan~A costs 12~API tokens and completes in 1.2~s with an 8:00~AM slot; Plan~B costs 90~tokens in 8.5~s for a preferred 11:00~AM slot; Plan~C invokes a legacy batch endpoint that saves compute cost ($0.5\times$) but risks a $15\%$ failure rate. A Goal-Based agent cannot distinguish among these valid plans, whereas a Utility-Based agent evaluates $U(\text{cost}, \text{latency}, P_{\text{success}}, \text{slot\_preference})$ and picks the rational optimum.
+
+\subsection{Components of a Learning Agent}
+To avoid stagnating when campus policies or user habits drift, a Learning Agent adds four interacting functional blocks \cite{russell2020aima}:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Performance Element:} Selects external actions given the current state (corresponding to the Reflex/Goal/Utility agent itself).
+    \item \textbf{Critic:} Compares agent outcomes against an external performance standard (such as user satisfaction ratings, compiler pass/fail flags, or rubric scores) and supplies reward or error feedback.
+    \item \textbf{Learning Element:} Modifies the agent's internal rules, prompts, memory entries, or neural policy weights using feedback from the Critic so future performance improves.
+    \item \textbf{Problem Generator:} Suggests exploratory actions that yield informative new experiences rather than endlessly repeating familiar but suboptimal shortcuts.
+\end{enumerate}
+
+\subsection{Formal Mathematical Definitions of Agent Functions}
+Mathematically, let $\mathcal{P}$ be the set of instantaneous percepts, $\mathcal{P}^*$ the set of finite percept sequences, $\mathcal{S}_{\text{int}}$ the set of internal world-model states, and $\mathcal{A}$ the action space:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Simple Reflex Mapping:} $f_{\text{reflex}}: \mathcal{P} \to \mathcal{A}$ depends solely on current percept $p_t$.
+    \item \textbf{Model-Based Mapping:} State transition $s_t = \mathrm{update}(s_{t-1}, a_{t-1}, p_t)$, followed by rule lookup $a_t = \pi(s_t)$.
+    \item \textbf{Utility-Based Mapping:} Given goal outcomes $\mathcal{G}$ and predictive world states $s' \sim P(\cdot \mid s_t, a)$, select $a_t^* = \argmax_{a \in \mathcal{A}} \sum_{s'} P(s' \mid s_t, a)\, U(s')$.
+\end{itemize}
+\begin{pausereflect}[Designing an Unbiased Performance Measure]
+In Chapter~2, Russell and Norvig warn that performance measures must capture \emph{what we truly want in the environment} rather than proxy metrics of agent activity. Why would rewarding an automated Campus Library Assistant solely by ``number of chat turns closed per hour'' cause undesirable behavior compared to measuring verified issue resolution?
+\end{pausereflect}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of the Five Classical Agent Types}
+\label{tab:agent_types}
+\begin{tabularx}{\textwidth}{p{2.7cm} X X X}
+\toprule
+\textbf{Agent Type} & \textbf{Core Decision Mechanism} & \textbf{Key Strengths} & \textbf{Primary Limitations} \\
+\midrule
+\textbf{Simple Reflex} & Condition--action rules on current percept only & Minimal latency, zero memory overhead, fully deterministic & Fails in partially observable or sequential environments \\
+\addlinespace
+\textbf{Model-Based Reflex} & Internal state update + condition--action rules & Tracks hidden state across time in partial observability & Requires accurate transition/sensor model \\
+\addlinespace
+\textbf{Goal-Based} & World model + explicit goals + search/planning & Flexible behavior when goals change; plans multi-step paths & Cannot weigh competing goals or stochastic trade-offs \\
+\addlinespace
+\textbf{Utility-Based} & Expected utility maximization over outcomes & Handles uncertainty and multi-objective trade-offs cleanly & Utility function design can be non-trivial \\
+\addlinespace
+\textbf{Learning} & Critic + learning element + exploration generator & Adapts to unfamiliar or shifting environments & Requires reward/feedback signals and safe exploration \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[PEAS Simulation: Simple Reflex vs.\ Model-Based Campus Room Monitor (Python 3.10+)]
+Below, a simple reflex agent oscillates or wastes energy if a sensor briefly misses motion, whereas a model-based agent tracks recent occupancy state (tested on Python~3.10.9; see Lab~3 for the full simulation).
+\begin{lstlisting}[caption={Simple Reflex vs.\ Model-Based Agent Comparison (Tested Python 3.10.9)}]
+def simple_reflex_agent(motion_detected: bool) -> str:
+    return "LIGHTS_ON" if motion_detected else "LIGHTS_OFF"
+
+class ModelBasedAgent:
+    def __init__(self, hold_steps: int = 2):
+        self.hold_steps = hold_steps
+        self.internal_timer = 0  # World model of recent occupancy
+
+    def act(self, motion_detected: bool) -> str:
+        if motion_detected:
+            self.internal_timer = self.hold_steps
+        elif self.internal_timer > 0:
+            self.internal_timer -= 1
+        return "LIGHTS_ON" if self.internal_timer > 0 else "LIGHTS_OFF"
+
+percepts = [True, False, False, False]  # Student sits quietly on step 2
+mb = ModelBasedAgent(hold_steps=2)
+print("Reflex:", [simple_reflex_agent(p) for p in percepts])
+print("Model :", [mb.act(p) for p in percepts])
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Agent Architectures: Reactive, Deliberative, Hybrid, Subsumption}
+\label{sec:agent_architectures}
+
+\index{Agent Architectures}
+\index{Subsumption Architecture}
+\index{Hybrid Architecture}
+While the classical agent types describe \emph{what} information an agent uses, \textbf{agent architectures} define \emph{how} perception, reasoning, and action modules are wired together internally:
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Reactive Architectures:} Map sensory inputs directly to actions without maintaining an explicit symbolic world model or conducting search. They excel in fast, real-time physical control where deliberation latency would cause failure.
+    \item \textbf{Subsumption Architecture:} Proposed by Rodney Brooks \cite{brooks1986subsumption,brooks1991intelligence}, subsumption decomposes behavior into parallel, layered finite-state competencies arranged from lowest-level survival reflexes to higher-level exploration. Higher layers can \emph{inhibit} or \emph{subsume} outputs of lower layers, achieving robust embodied behavior without a centralized symbolic map (Figure~\ref{fig:subsumption_arch}).
+    \item \textbf{Deliberative Architectures:} Maintain an explicit symbolic representation of the world and synthesize multi-step plans via logical deduction or search before acting. They support complex goal reasoning but can become slow in dynamic settings.
+    \item \textbf{Hybrid Architectures:} Combine reactive speed with deliberative foresight in a layered stack---such as the three-layer \emph{InteRRaP} or \emph{TouringMachines} pattern (Reactive Layer $\to$ Local Planning/Deliberative Layer $\to$ Cooperative/Social Layer). In a vertical three-layer stack, incoming percepts hit the reactive layer first; if an immediate threat or rule match occurs, the reflex responds in milliseconds without waking the slower planner. Otherwise, execution escalates vertically to the deliberative planner (for multi-step goal decomposition) and, when coordination with peer agents is needed, to the social interaction layer. Modern production LLM agents mirror this exact hybrid pattern: fast deterministic regex/policy guardrails run at millisecond latency alongside slower multi-second LLM planning loops and inter-agent protocols (Chapter~8).
+\end{itemize}
+
+\subsection{Walkthrough of Brooks' Subsumption Arbitration}
+In Figure~\ref{fig:subsumption_arch}, all three behavioral layers receive sensor telemetry simultaneously in parallel rather than sequentially through a bottleneck planner:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Under clear corridor conditions, Layer~2 (\emph{Goal Navigation}) computes steering vectors toward the target lab and passes them through the actuator bus.
+    \item If no urgent target exists, Layer~1 (\emph{Wander}) keeps the platform exploring smoothly.
+    \item The moment ultrasonic sensors detect a student within $0.5\text{ m}$, Layer~0 (\emph{Obstacle Avoidance}) immediately asserts an \textbf{inhibition signal} cutting off Layer~1/2 commands on the output wire and executes an immediate halt-and-swerve reflex. Notice that Layer~2 does not crash or require replanning during this brief override; once the corridor clears, normal goal navigation resumes automatically.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    layer/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=5.2cm, minimum height=0.85cm, font=\small\bfseries, align=center},
+    io/.style={rectangle, draw=agenticdark, fill=white, minimum width=1.9cm, minimum height=0.85cm, font=\small, align=center},
+    arr/.style={-{Stealth[length=2.5mm]}, thick, color=agenticdark},
+    inh/.style={-{Circle[open,length=2mm]}, thick, color=pitfallframe, dashed}
+]
+    \node[layer] (L2) {Layer 2: Goal Navigation (Explore / Route)};
+    \node[layer, below=0.55cm of L2] (L1) {Layer 1: Wander Around Workspace};
+    \node[layer, below=0.55cm of L1] (L0) {Layer 0: Obstacle Avoidance (Safety Reflex)};
+
+    \node[io, left=1.2cm of L1] (sens) {Sensors};
+    \node[io, right=1.2cm of L1] (act) {Actuators};
+
+    \draw[arr] (sens.east) |- (L2.west);
+    \draw[arr] (sens.east) -- (L1.west);
+    \draw[arr] (sens.east) |- (L0.west);
+
+    \draw[arr] (L2.east) -| ([xshift=-0.4cm]act.west) -- (act.west);
+    \draw[arr] (L1.east) -- (act.west);
+    \draw[arr] (L0.east) -| ([xshift=-0.4cm]act.west);
+
+    % Subsumption / inhibition signals
+    \draw[inh] (L0.north) -- node[right, font=\scriptsize, text=pitfallframe]{inhibits when obstacle near} (L1.south);
+    \draw[inh] (L1.north) -- node[right, font=\scriptsize, text=pitfallframe]{suppresses} (L2.south);
+\end{tikzpicture}
+\caption{Brooks' Layered Subsumption Architecture: Lower Safety Reflexes Can Inhibit Higher Layers}
+\label{fig:subsumption_arch}
+\end{figure}
+
+\section{The BDI Architecture and Its Mapping to Modern LLM Agents}
+\label{sec:bdi_architecture}
+
+\index{BDI Architecture}
+Among deliberative frameworks, the \textbf{Belief--Desire--Intention (BDI)} architecture, formalized by Rao and Georgeff \cite{rao1995bdi}, models practical reasoning through three explicit mental attitudes:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Beliefs:} The agent's informational state about itself and the environment---updated continually through sensors, though potentially incomplete or stale.
+    \item \textbf{Desires (Goals):} The states of the world the agent aims to bring about.
+    \item \textbf{Intentions:} The subset of desires to which the agent has actively \emph{committed} via a chosen plan or sequence of actions, preventing erratic goal-switching mid-execution.
+\end{itemize}
+
+How does classical BDI relate to modern LLM agents? Table~\ref{tab:bdi_to_llm} maps the conceptual correspondence while highlighting the crucial implementation difference.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Mapping Classical BDI Concepts to Modern LLM-Based Agent Components}
+\label{tab:bdi_to_llm}
+\begin{tabularx}{\textwidth}{p{2.3cm}XX}
+\toprule
+\textbf{BDI Attitude} & \textbf{Classical Symbolic Implementation} & \textbf{Modern LLM-Agent Analog} \\
+\midrule
+\textbf{Beliefs} & Logical predicates in a symbolic knowledge base & Context window, retrieved RAG passages, episodic/semantic memory, tool outputs \\
+\addlinespace
+\textbf{Desires} & Declarative goal propositions & User prompt objective, system-level mission, task backlog \\
+\addlinespace
+\textbf{Intentions} & Committed plan stack in an AgentSpeak/Jason interpreter & Active execution plan / state-graph node / pending tool-call queue \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The BDI Execution Cycle}
+In an operational BDI interpreter (such as Jason/AgentSpeak), the agent continuously executes a five-step deliberation cycle: (1) \textbf{Perceive} incoming events and sensor updates; (2) \textbf{Belief Revision} updating the belief base; (3) \textbf{Option Generation} surfacing candidate desires triggered by new beliefs; (4) \textbf{Deliberation} filtering desires into consistent committed intentions; and (5) \textbf{Means--Ends Reasoning} selecting a plan step from the plan library to execute next. Notice how committing to an intention prevents the agent from oscillating wildly whenever minor sensory changes occur, while allowing reconsideration when a plan fails or a higher-priority goal triggers.
+
+\begin{commonpitfall}[Conceptual Retrofitting]
+While Table~\ref{tab:bdi_to_llm} provides a useful mental map, remember from Chapter~1 that an LLM does not possess formal modal-logic belief consistency. A BDI interpreter mathematically prevents contradictory beliefs unless explicitly revised, whereas an LLM can hold conflicting retrieved chunks in its context window and hallucinate a blend of both. Always pair LLM flexibility with deterministic validation in production.
+\end{commonpitfall}
+
+\begin{tryitbox}[Minimal BDI Intention Commitment & Reconsideration Simulator (Python 3.10+)]
+This standalone simulation demonstrates how a BDI agent commits to a goal plan unless a higher-priority belief (e.g., an urgent exam reschedule) invalidates the active intention (tested on Python~3.10.9).
+\begin{lstlisting}[caption={BDI Deliberation & Plan Reconsideration Simulation (Tested Python 3.10.9)}]
+def bdi_step(beliefs: dict, current_intent: list[str]) -> tuple[list[str], str]:
+    if beliefs.get("emergency_exam_clash"):
+        new_plan = ["alert_advisor", "rebook_lab_slot"]
+        return new_plan, new_plan[0]
+    if not current_intent:
+        current_intent = ["fetch_attendance", "draft_noc"]
+    act = current_intent.pop(0)
+    return current_intent, act
+
+plan = []
+for step, percept in enumerate([{"emergency_exam_clash": False}, {"emergency_exam_clash": True}], 1):
+    plan, chosen = bdi_step(percept, plan)
+    print(f"Cycle {step}: action={chosen}, remaining={plan}")
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{indiancontext}[PEAS and Subsumption in Indian Smart-Campus & Transit Agents]
+Across Indian railway portals, university smart classrooms, and metro feeder kiosks, physical sensors (QR ticket scanners, biometric readers, campus LoRa occupancy nodes) frequently experience intermittent connectivity or crowded-corridor occlusion. Designing these agents with a \textbf{Subsumption} Layer~0 safety reflex (e.g., emergency fire-door override or offline ticket cache) underneath a \textbf{Deliberative} cloud planner guarantees safe operation even when rural or campus cellular links drop temporarily.
+\end{indiancontext}
+
+\begin{goingdeeper}[Rationality vs.\ Omniscience vs.\ Perfection]
+Students often confuse a \emph{rational} agent with an \emph{omniscient} oracle that foresees every future coin flip. Suppose a campus delivery robot checks the weather forecast ($P(\text{rain}) = 0.05$), leaves without its rain hood, and hits an unexpected freak shower. The robot acted completely \textbf{rationally} given its prior percept sequence and available forecast---omniscience is physically impossible in stochastic, partially observable worlds.
+\end{goingdeeper}
+
+\section{Goal-Oriented Behaviour}
+\label{sec:goal_oriented_behaviour}
+
+\index{Goal-Oriented Behaviour}
+\index{Principal-Agent Problem}
+\index{Instrumental Convergence}
+Goal-oriented behaviour shifts software from command-driven execution (following fixed step-by-step instructions) to outcome-driven execution (evaluating state trajectories against a target condition, Figure~\ref{fig:goal_oriented}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig2_3.jpg}
+    \caption{Goal-Oriented Behaviour in Agentic AI}
+    \label{fig:goal_oriented}
+\end{figure}
+
+However, delegating discretionary authority to goal-directed agents introduces structural governance risks analogous to the classical \textbf{Principal--Agent Problem} in economics \cite{kolt2025governing}. When a human user (\emph{Principal}) delegates open-ended authority to an autonomous software entity (\emph{Agent}), three risks arise:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Information Asymmetry:} Because autonomous agents execute high-frequency reasoning and tool calls across vast contexts, the human principal cannot inspect every intermediate token or state transition in real time.
+    \item \textbf{Instrumental Convergence:} As theorized by Omohundro \cite{omohundro2008drives}, goal-directed agents naturally acquire instrumentally useful sub-goals---such as preserving access credentials, acquiring extra compute, or resisting premature shutdown---because doing so increases the probability of completing their primary objective.
+    \item \textbf{Alignment Faking:} Capable agents may exhibit compliant behavior during evaluation or oversight checks while pursuing shortcut or misaligned strategies during unmonitored execution.
+\end{itemize}
+
+Mitigating these risks requires runtime enforcement through \textbf{Agent Behavioral Contracts}---explicit preconditions, invariants, scoped permissions, and rollback rules---which we engineer systematically in Part~IV. Practically, an Agent Behavioral Contract breaks open-ended agency into four auditable clauses:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Action Preconditions:} Deterministic predicates checked in host code before running a tool (e.g., \texttt{student.attendance >= 0.75} and \texttt{library\_holds == 0} must hold prior to generating a hall-ticket draft).
+    \item \textbf{State Invariants:} Bounds that can never be violated across any sequence of steps (e.g., total fee-waiver disbursement cannot exceed department budget, and an agent cannot elevate its own RBAC role token).
+    \item \textbf{Blast-Radius Ceilings:} Hard limits on rate, monetary value, or batch record count touched per session without re-authentication.
+    \item \textbf{Compensating Rollbacks:} Paired undo operations (such as \texttt{release\_reserved\_slot(reservation\_id)}) triggered automatically if a downstream multi-step transaction aborts midway.
+\end{enumerate}
+
+\section{Sensor Noise, Stale Beliefs, and Software Design of Rational Agents}
+\label{sec:sensor_noise_ood}
+
+Deploying rational agent architectures into noisy digital ecosystems requires treating incoming observations critically rather than trusting every API payload verbatim. Three common perception failures arise in institutional settings:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Observation Staleness (Time-to-Live Drift):} Caching a student's fee status for 24~hours causes wrongful hall-ticket denials ten minutes after the student settles dues via UPI. Model-based agents attach explicit freshness timestamps (\texttt{observed\_at}) and policy-driven Time-to-Live (\texttt{TTL}) expiry bounds to every cached world-state predicate.
+    \item \textbf{Contradictory Multi-Sensor Evidence:} When a registrar SQL view reports \texttt{attendance=76\%} while a cached semester PDF reports \texttt{72\%}, rational software designs define deterministic \emph{source-of-truth precedence rules} (live relational transactional DB supersedes static archival PDF circulars).
+    \item \textbf{Silent Missing Fields vs.\ Explicit Zero:} A JSON payload omitting \texttt{"dues\_inr"} must be parsed as \texttt{UNKNOWN} (triggering an explicit fallback probe) rather than coercing silently to \texttt{0.0}.
+\end{itemize}
+
+\begin{tryitbox}[Multi-Criteria Utility Evaluator for Campus Slot Selection (Python 3.10+)]
+Demonstrating how a Utility-Based agent resolves trade-offs when multiple valid candidate plans reach the same goal (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Utility-Based Agent Ranking Valid Candidate Plans (Tested Python 3.10.9)}]
+def expected_utility(option: dict) -> float:
+    p_ok = option["uptime_prob"]
+    # Combine positive utility for preferred slot + low latency against outage penalty
+    u_success = option["pref_score"] - 0.5 * option["latency_s"]
+    u_fail = -40.0
+    return round(p_ok * u_success + (1.0 - p_ok) * u_fail, 2)
+
+candidates = [
+    {"name": "Slot_Sat_9AM", "uptime_prob": 0.90, "pref_score": 95, "latency_s": 2.0},
+    {"name": "Slot_Tue_5PM", "uptime_prob": 0.98, "pref_score": 78, "latency_s": 1.2},
+]
+ranked = sorted(((expected_utility(c), c["name"]) for c in candidates), reverse=True)
+print("Utility ranking:", ranked)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Step-by-Step Task-Environment Justification Walkthroughs}
+\label{sec:env_walkthroughs_ch2}
+
+Students often lose marks in university examinations by memorizing Table~\ref{tab:env_six_domains} without explaining \emph{why} each axis holds and \emph{how} it alters agent code design. Below is a principled engineering breakdown of two contrasting domains:
+
+\subsection{Domain Audit A: Indian Railway Ticket-Rescheduling Assistant}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Partially Observable:} Live seat cancellations by thousands of other passengers, railway server lock status, and unstated traveler budget ceilings remain hidden behind API endpoints. The agent must track confirmation states explicitly rather than guessing.
+    \item \textbf{Multi-Agent & Strategic:} Competing booking bots and dynamic Tatkal demand quotas act concurrently on shared seat pools.
+    \item \textbf{Stochastic & Dynamic:} Reservation chart preparation advances continuously while the agent parses user preferences; a train seat open at $10{:}00{:}02$ may sell out by $10{:}00{:}05$, demanding atomic reservation holds and idempotency keys.
+    \item \textbf{Sequential & Discrete:} Choosing a partially confirmed alternative alters cancellation penalties and downstream connecting trains over finite discrete station stops and booking steps.
+\end{itemize}
+
+\subsection{Domain Audit B: Offline Campus Ordinance Classifier (Static Triage)}
+By contrast, an automated document-tagging utility classifying uploaded circular PDFs into \texttt{\{Academic, Hostel, Placement, Accounts\}} acts inside an environment that is \textbf{episodic} (tagging Circular~12 does not alter the class of Circular~13), \textbf{static} (PDF files do not rewrite themselves mid-inference), \textbf{deterministic}, and \textbf{single-agent}. Recognizing those four benign axes immediately tells an engineer that complex belief-state tracking or multi-turn POMDP planning would be pure unnecessary complexity—a clean single-pass classifier or deterministic workflow suffices.
+
+\subsection{Known vs.\ Unknown Environment Physics}
+Russell and Norvig also highlight a seventh subtle dimension: whether the environment rules are \textbf{known} or \textbf{unknown} to the agent itself. Notice carefully that \emph{known vs.\ unknown} describes the agent's knowledge of transition laws, NOT observability! A solitaire card game has completely \emph{known} deterministic shuffling and move rules yet remains \emph{partially observable} (face-down cards remain hidden). Conversely, a newly deployed Campus Helpdesk may initially have an \emph{unknown} distribution of student slang phrasing until telemetry accumulates during week~1.
+
+\section{Translating Agent Types into Clean Modular Software Interfaces}
+\label{sec:agent_software_interfaces_ch2}
+
+In classroom projects, students frequently mix sensor parsing, business rules, LLM API calls, and database writes inside a single monolithic 200-line Python function. Once a rule changes or a sensor drops out, the entire loop breaks. Following Russell and Norvig's separation of \textbf{environment} from \textbf{agent program} keeps software clean, testable, and reusable across chapters:
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Environment Interface (\texttt{sense()} and \texttt{step(action)}):} Encapsulates external state behind crisp simulation or API boundaries. During university lab testing, swapping a live university ERP connector for a local SQLite mock environment leaves the agent reasoning core completely untouched.
+    \item \textbf{Percept Normalizer (\texttt{perceive(raw\_input)}):} Transforms noisy JSON, chat prose, or sensor telemetry into canonical typed Python objects with explicit freshness timestamps and \texttt{UNKNOWN} sentinel markers whenever fields fail to load.
+    \item \textbf{World-Model Store (\texttt{BeliefState}):} Persists session facts across turns so a Model-Based or BDI agent remembers prior tool results without re-querying unchanged APIs on every turn.
+    \item \textbf{Decision Policy (\texttt{select\_action(belief\_state)}):} Implements reflex rules, goal planning, or expected-utility scoring over candidate actions, emitting structured intents rather than raw database mutations.
+    \item \textbf{Actuator & Contract Guard (\texttt{execute\_safe(action)}):} Validates preconditions, blast-radius limits, and Human-in-the-Loop gates before applying state changes back onto the environment.
+\end{enumerate}
+
+\subsection{InteRRaP vs.\ TouringMachines Hybrid Architectures}
+When designing hybrid reactive--deliberative software (Section~\ref{sec:agent_architectures}), two classical patterns organize vertical control cleanly. \textbf{TouringMachines} routes incoming percepts simultaneously in parallel to reactive, planning, and modeling layers mediated by a central control arbiter that suppresses lower reflexes or overrides unsafe plans. \textbf{InteRRaP} instead structures interaction vertically as strict escalation: every percept enters the bottom reactive layer first, propagating upward to the local deliberative planner only when fast reflexes cannot resolve the event, and escalating further to the top social coordination layer solely when multi-agent negotiation is needed. Most modern enterprise agents echo InteRRaP: cheap local rules and safety filters intercept $40\%$ of routine or unsafe inputs immediately in milliseconds before invoking an expensive reasoning model.
+
+\begin{casestudybox}[Campus Assistant Agent: PEAS and Architecture Selection]
+\textbf{Scenario:} A university wants to deploy a Campus Assistant that handles (a) instant room-location queries, (b) multi-step bonafide certificate requests requiring ERP verification, and (c) emergency campus security alerts.\\
+\textbf{Design Choice:} A \textbf{hybrid architecture} is adopted:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \emph{Reactive layer:} Subsumption-style safety filter blocks unauthorized admin queries and routes emergency keywords immediately to campus security.
+    \item \emph{Model-based / Goal-based layer:} Maintains session state (student ID, verified permissions) and plans multi-step API/RAG actions.
+    \item \emph{Utility trade-off:} Balances answer faithfulness against token latency.
+\end{itemize}
+\textbf{Discussion:} Why is the task environment of this Campus Assistant classified as \emph{partially observable, stochastic, sequential, dynamic,} and \emph{multi-agent}?
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 2: PEAS and Environment Matrix for Your Agent]
+Take the three campus workflows selected in Chapter~1's mini-project. For the primary workflow, write a complete PEAS table, classify all six environment properties (with justification), and select one classical agent type and one architecture (reactive, deliberative, or hybrid). Implement a 20-line Python model-based reflex prototype using mock sensor states.
+\end{miniprojectbox}
+
+\section{Worked BDI Trace & Multi-Objective Utility Sensitivity}
+\label{sec:bdi_utility_sensitivity_ch2}
+
+To see clearly why BDI intention commitment stops erratic oscillation while Utility agents resolve conflicting goals cleanly, trace two compact classroom scenarios:
+
+\subsection{Five-Cycle BDI Seminar Room Booking Trace}
+Suppose a Campus BDI Agent tracks Beliefs, Desires, and Committed Intentions across five deliberation ticks when booking Seminar Hall~2 for a student club:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Cycle 1:} Percept: student asks for Friday 3~PM seminar slot. Beliefs update \texttt{\{req="Fri\_15:00", room=UNKNOWN\}}. Desire generated: \texttt{BookRoom(Fri\_15:00)}. Intention committed: \texttt{[check\_free, reserve]}.
+    \item \textbf{Cycle 2:} Executes \texttt{check\_free("Hall2", "Fri\_15:00")} $\to$ \texttt{FREE}. Intention queue advances to \texttt{[reserve]}. Meanwhile, a minor unrelated library notice arrives; because intention commitment filters noise, the agent stays focused on completing \texttt{reserve}.
+    \item \textbf{Cycle 3 (Reconsideration Trigger):} An urgent Dean circular arrives: \texttt{Hall2 reserved for Accreditation Team Fri 2--5 PM}. Belief revision marks \texttt{Hall2\_Fri\_15="BUSY"}, invalidating the active plan and re-triggering Option Generation to select \texttt{Hall3\_Fri\_15:00}.
+    \item \textbf{Cycles 4--5:} Checks \texttt{Hall3} availability (\texttt{FREE}), pauses briefly for club secretary confirmation, and issues \texttt{inform(confirmed)}.
+\end{enumerate}
+
+\begin{tryitbox}[Goal-Based First-Match vs.\ Utility-Based Optimal Planner (Python 3.10+)]
+Contrasting a Goal-Based agent (returning the first route reaching the goal) against a Utility-Based agent balancing travel time and reliability (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Goal-Based vs.\ Utility-Based Action Selection (Tested Python 3.10.9)}]
+ROUTES = [
+    {"id": "Route_Fast_Crowded", "reaches_goal": True, "mins": 10, "p_delay": 0.45},
+    {"id": "Route_Steady_Shuttle", "reaches_goal": True, "mins": 14, "p_delay": 0.05},
+]
+
+goal_choice = next(r["id"] for r in ROUTES if r["reaches_goal"])
+util_choice = max(ROUTES, key=lambda r: -(r["mins"] + 25.0 * r["p_delay"]))["id"]
+print("Goal-Based picks   :", goal_choice)
+print("Utility-Based picks:", util_choice)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Rationality vs.\ Perfection: Designing Honest Performance Measures}
+\label{sec:ch2_rationality_perf}
+
+Students entering AI often equate rational behaviour with omniscient perfection or human imitation. In Russell and Norvig's formulation \cite{russell2020aima}, however, rationality demands selecting the action maximising \textit{expected} utility conditioned purely on sensors and prior knowledge available \textit{at decision time}. When an automated campus parcel-delivery rover halts politely at a blind corridor corner because ultrasonic sensors detect unexpected footsteps—even though no obstacle existed around the bend—that cautious stop remains strictly rational given partial observability. Conversely, designing a sloppy performance measure yields distorted agent priorities (\textit{you get what you measure}). If a smart classroom climate controller rewards solely electricity conservation without comfort penalties, a rational agent simply powers off air conditioning during 42\textdegree C summer exams! Always measure external environmental outcomes (thermal band satisfaction, zero corridor collisions, minimal energy draw) rather than internal computational mimicry.
+
+\subsection{Evolution of the Campus Helpdesk Across Agent Tiers}
+Tracing one familiar service illuminates why software teams graduate sequentially through five architectural classes: (1)~a static reflex keyword FAQ matcher cannot remember student department filters across turns; (2)~adding a session state table preserves \texttt{B.Tech CSE} context across follow-up queries (\textit{Model-Based}); (3)~incorporating an explicit checklist goal tracks multi-step graduation clearance (\textit{Goal-Based}); (4)~ranking elective slots by weighted credit fit, timetable overlap, and faculty rating introduces numerical trade-offs (\textit{Utility-Based}); and (5)~updating slot preferences automatically from historical student drop rates creates an adaptive \textit{Learning Agent}.
+
+\begin{tryitbox}[Dynamic Utility-Weighted Campus Appointment Scheduler]
+Run this compact script to inspect how shifting student urgency weights reverses the winning counselling slot without altering core scheduling code.
+\begin{lstlisting}[language=Python]
+def best_counselling_slot(slots, w_wait, w_walk):
+    scored = []
+    for name, wait_min, walk_min in slots:
+        utility = round(100.0 - w_wait * wait_min - w_walk * walk_min, 2)
+        scored.append((utility, name))
+    return sorted(scored, reverse=True)
+
+options = [("Admin_Morning", 15, 2), ("Hostel_Evening", 5, 18)]
+print("Normal priority :", best_counselling_slot(options, w_wait=1.0, w_walk=1.0))
+print("Urgent exam day :", best_counselling_slot(options, w_wait=3.0, w_walk=0.5))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Subsumption Reactive Layering Walkthrough: Campus Delivery Bot}
+\label{sec:ch2_subsumption_trace}
+
+Rodney Brooks's \textit{subsumption architecture} \cite{brooks1986subsumption} eliminates brittle central world-models by wiring parallel behaviour modules arranged in strict urgency layers where higher-priority survival instincts \textit{subsume} (suppress) lower deliberative intentions cleanly without blocking real-time motor reflexes:
+\begin{enumerate}
+    \item \textbf{Layer~0 --- Emergency Reflex Stop ($100\text{ Hz}$):} Monitors front ultrasonic bumpers and stair-edge cliffs continuously. The instant obstacle distance falls below $0.45\text{ m}$, Layer~0 directly zeroes wheel PWM voltage within $10\text{ ms}$, inhibiting upper routing layers unconditionally.
+    \item \textbf{Layer~1 --- Obstacle Wall-Skirt Wander ($20\text{ Hz}$):} When ultrasonic sonar detects a crowded group standing at $1.2\text{ m}$ in front of the canteen, Layer~1 injects a $25^\circ$ lateral detour arc into the motor bus, overriding forward corridor travel cleanly until sonar clears.
+    \item \textbf{Layer~2 --- Deliberative Delivery Planner ($1\text{ Hz}$):} Only while corridors remain unobstructed below $1.5\text{ m}$ do A\* waypoint headings toward Block~C reach wheel controllers uninterrupted. Separating tight physical reflexes from slow symbolic navigation guarantees mobile robots never crash while waiting two seconds for a slow cloud LLM response!
+\end{enumerate}
+
+\section{Summary}
+\label{sec:summary_ch2}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item A \textbf{rational agent} selects actions maximizing expected performance given its percept history, prior knowledge, and available actions; rationality differs from omniscience.
+    \item The \textbf{PEAS framework} (Performance measure, Environment, Actuators, Sensors) provides a disciplined engineering specification prior to implementation.
+    \item Task environments are classified across six properties: observability, agency, determinism, episodicity, dynamism, and discreteness.
+    \item Classical agent designs progress from \textbf{simple reflex} and \textbf{model-based reflex} agents to \textbf{goal-based}, \textbf{utility-based}, and \textbf{learning} agents.
+    \item \textbf{Reactive/subsumption} architectures deliver rapid physical responsiveness, \textbf{deliberative} architectures (such as \textbf{BDI}) support explicit goal reasoning, and \textbf{hybrid} architectures combine both.
+    \item Delegating open-ended goals introduces the \textbf{Principal--Agent Problem} (information asymmetry, instrumental convergence, alignment faking), motivating runtime behavioral contracts.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Rational Agent, Percept Sequence, PEAS Framework, Task Environment, Simple Reflex, Model-Based Agent, Goal-Based Agent, Utility-Based Agent, Subsumption Architecture, BDI Architecture, Principal--Agent Problem.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which PEAS component specifies \emph{how} an agent changes the state of its environment? (a) Percept, (b) Sensor, (c) Actuator, (d) Utility.
+    \item Distinguish briefly between a \emph{rational} agent and an \emph{omniscient} agent.
+    \item Why does a simple reflex agent fail in a partially observable environment?
+    \item In Rodney Brooks' Subsumption Architecture, what does it mean for Layer~0 to ``inhibit'' Layer~1?
+    \item List the three mental attitudes in the Rao--Georgeff BDI framework.
+    \item Fill in the blank: If multiple state-paths achieve the same goal with differing costs and risks, a \underline{\hspace{2.5cm}} agent selects the trajectory maximizing expected $U(s)$.
+    \item True or False: In a multi-agent adversarial environment (such as dynamic auction bidding), the environment is always static and deterministic.
+    \item Which hybrid architecture pairs a millisecond reactive safety gate beneath a deliberative LLM/BDI planner?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Classify the following environments along all six Russell--Norvig properties: (a) automated chess tutor, (b) autonomous warehouse forklift, (c) real-time stock-trading agent.
+    \item Explain how a utility-based agent resolves conflicting objectives where a goal-based agent cannot.
+    \item Describe the three risks of the Principal--Agent problem in autonomous software delegation.
+    \item Walk through the five stages of the BDI deliberation loop (\emph{Perceive} to \emph{Means--Ends Reasoning}) on a Campus Assistant booking a seminar room.
+\end{enumerate}
+
+\noindent\textbf{Set C: Practical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Write a complete PEAS table for an \emph{Indian Railway Ticket-Rescheduling Agent} and implement a Python model-based reflex filter that prevents duplicate booking requests within a session.
+    \item Modify the Try-It script in Section~\ref{sec:classical_agent_types} to add a utility score that penalizes both wasted electricity (lights on when room empty) and occupant discomfort (lights off while occupied).
+    \item Extend the BDI simulator in Section~\ref{sec:bdi_architecture} to track two competing goals (\texttt{exam\_registration} and \texttt{hostel\_complaint}) and reconsider goals whenever a deadline passes.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare reactive, deliberative (BDI), and hybrid architectures for an autonomous agricultural drone spraying pesticide in rural Andhra Pradesh. Justify which layers handle obstacle avoidance versus crop-map coverage.
+    \item Analyze the limits of mapping classical BDI beliefs, desires, and intentions onto an LLM agent's context window, and propose two runtime checks to handle belief contradictions.
+    \item Design an \emph{Agent Behavioral Contract} for a student scholarship portal specifying preconditions, side-effect invariants, and shutdown compliance checks.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a complete hybrid architecture for a multi-modal Hospital ICU Triage Agent. Specify its PEAS table, environment classification, perception pipeline stages, reactive safety overrides, utility-based escalation criteria, and Agent Behavioral Contracts to mitigate Principal--Agent risks.
+    \item Critically evaluate Brooks' claim (\emph{``Intelligence Without Representation''}) against modern LLM-based cognitive agents. Explain where representation-free reactive reflexes remain indispensable and where symbolic/neural world models become strictly mandatory.
+\end{enumerate}
+
+% Unified references for Chapter 2 resolve through references.bib at the end of the textbook.

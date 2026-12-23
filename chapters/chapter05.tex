@@ -1,0 +1,742 @@
+% =============================================================================
+% chapter05.tex -- Chapter 5: Prompting, Reasoning and Agentic Design Patterns
+% =============================================================================
+\chapter{Prompting, Reasoning and Agentic Design Patterns}
+\label{ch:prompting_reasoning_patterns}
+
+\begin{learningobjectives}[Chapter 5 Learning Objectives (\cotag{CO2})]
+\textbf{Prerequisites:} Chapter~4 (LLM tokenization, context windows, Agent Brain loop) and Python functions/JSON basics.\\
+\textbf{Why This Chapter Matters:} Before adopting heavy orchestration frameworks, developers must master how prompts, structured outputs, reasoning strategies, and core agentic design patterns control an LLM's behavior reliably.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Define zero-shot, few-shot, role prompting, Chain-of-Thought (CoT), Self-Consistency, Tree-of-Thought (ToT), ReAct, and Reflexion.
+    \item \bloomtag{L2}{Understand} Explain why structured outputs, task decomposition, and gated self-correction improve reliability over single-pass prompting.
+    \item \bloomtag{L3}{Apply} Implement prompt templates, JSON/Pydantic output validation, and a ReAct agent loop from scratch in Python.
+    \item \bloomtag{L4}{Analyze} Select appropriately among the four core agentic design patterns (Reflection, Tool Use, Planning, Multi-Agent) and test-time compute reasoning models.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Prompt Engineering Fundamentals}
+\label{sec:prompt_engineering_fundamentals}
+
+\index{Prompt Engineering}
+\index{Zero-Shot Prompting}
+\index{Few-Shot Prompting}
+The transition of generative models into autonomous agents elevated \textbf{prompt engineering} from ad-hoc phrasing into a disciplined system-configuration layer. In an agent, prompts define the behavioral boundaries, role persona, tool usage rules, and output contracts of the LLM Brain.
+
+Systematic software-engineering studies show that prompt structure directly governs code correctness, instruction adherence, and format stability. Structured authoring frameworks such as the \textbf{Prompt Canvas} (Figure~\ref{fig:prompt_canvas}) organize instructions into clear functional zones:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{System vs.\ User Prompts:} The \emph{system prompt} establishes persistent persona, policies, safety guardrails, and output schemas, whereas the \emph{user prompt} supplies the immediate task input and runtime observations. Separating trusted developer directives into the system role enables platform-level instruction hierarchy defenses when untrusted user text enters context.
+    \item \textbf{Role Prompting:} Assigning a concrete domain role (e.g., \emph{``You are an academic regulations advisor checking graduation eligibility''}) conditions output vocabulary and reasoning criteria.
+    \item \textbf{Zero-Shot Prompting:} Instructing the model directly without worked examples; works well on clear tasks with capable models.
+    \item \textbf{Few-Shot Prompting:} Providing $2$--$5$ input--output demonstrations inside the prompt to enforce nuanced edge-case handling, tone, or schema conventions.
+    \item \textbf{Explicit Delimiters and Uncertainty Directives:} Enclosing external retrieved documents or email text inside explicit XML/Markdown boundaries (e.g., \texttt{<ordinance\_excerpt>}...\texttt{</ordinance\_excerpt>}) and instructing \emph{``If evidence is missing from these tags, answer INSUFFICIENT\_CONTEXT rather than guessing''} reduces both hallucination and data-versus-instruction confusion.
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_1.jpg}
+    \caption{System-Level Prompt Canvas: Structural Architecture for Behavioral Definition}
+    \label{fig:prompt_canvas}
+\end{figure}
+
+Table~\ref{tab:prompt_metrics} summarizes standard linguistic metrics used to keep system prompts clear and unambiguous, especially for compact models under 10B parameters.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Linguistic Metrics for Evaluating Prompt Clarity and Complexity}
+\label{tab:prompt_metrics}
+\begin{tabularx}{\textwidth}{p{3.2cm}p{5.5cm}X}
+\toprule
+\textbf{Evaluation Metric} & \textbf{Mathematical / Computational Formulation} & \textbf{Engineering Implication} \\
+\midrule
+\textbf{Lexical Diversity (TTR)} & $\text{TTR} = \frac{V}{N}$ (unique types $V$ / total tokens $N$) & Moderate diversity avoids repetition while keeping terminology consistent. \\
+\addlinespace
+\textbf{Flesch--Kincaid Grade} & $\text{FKGL} = 0.39\left(\frac{\text{words}}{\text{sentences}}\right) + 11.8\left(\frac{\text{syllables}}{\text{words}}\right) - 15.59$ & Direct, lower-complexity phrasing yields more reliable instruction-following. \\
+\addlinespace
+\textbf{Gunning Fog Index} & $\text{FOG} = 0.4\left[\left(\frac{\text{words}}{\text{sentences}}\right) + 100\left(\frac{\text{complex words}}{\text{words}}\right)\right]$ & Concise sentences reduce instruction misinterpretation in multi-step agents. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Structured Outputs and Prompt Templates}
+\label{sec:structured_outputs}
+
+\index{Structured Outputs}
+\index{Prompt Templates}
+Agents pass data between LLM calls, Python tools, and databases. Relying on prose instructions like ``please reply in JSON'' frequently fails when models wrap JSON in markdown fences or omit keys. Modern agents solve this with \textbf{prompt templates} (parameterized strings separating static instructions from runtime variables) paired with \textbf{structured outputs} enforced via JSON Schema, Pydantic validation, or constrained decoding.
+
+\subsection{How Constrained Decoding Guarantees Valid Schemas}
+Post-hoc regex cleanup or retry prompts waste extra LLM round-trips when a small 3B--8B model drops a trailing brace or invents an invalid enum key. \textbf{Constrained (grammar-guided) decoding} solves structural errors at token sampling time inside the inference engine:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Schema-to-CFG Compilation:} Before generation starts, the tool's JSON Schema (or Pydantic type definition) is compiled into a finite-state machine (FSM) or Context-Free Grammar (CFG) tracking which characters or tokens are syntactically legal next.
+    \item \textbf{Token Logit Masking:} At each decoding step $t$, any vocabulary token violating the grammar transitions has its unnormalized logit overwritten to $-\infty$ prior to softmax. For example, right after emitting \texttt{"action": "}, the FSM forces the very next token to match one of \texttt{"lookup\_calendar"}, \texttt{"check\_attendance"}, or \texttt{"final\_answer"}.
+    \item \textbf{Fast-Forward Constant Tokens:} Predictable JSON punctuation such as \texttt{\{"thought": "} can even be injected directly without neural sampling, cutting output latency alongside guaranteeing $100\%$ schema validity.
+\end{enumerate}
+
+\begin{tryitbox}[Validating Agent Decisions with Pydantic Schemas (Python 3.10+)]
+Typed schemas catch malformed tool arguments before execution (tested on Python~3.10.9 with \texttt{pydantic}).
+\begin{lstlisting}[caption={Structured Output Validation Using Pydantic (Tested Python 3.10.9)}]
+import json
+from typing import Literal
+from pydantic import BaseModel, Field, ValidationError
+
+class AgentDecision(BaseModel):
+    thought: str
+    action: Literal["lookup_calendar", "check_attendance", "final_answer"]
+    argument: str = Field(..., min_length=1)
+
+raw_llm_output = '{"thought": "Need exam dates", "action": "lookup_calendar", "argument": "2026-odd"}'
+decision = AgentDecision.model_validate_json(raw_llm_output)
+print("Validated:", decision.model_dump())
+
+try:
+    AgentDecision.model_validate_json('{"thought": "x", "action": "delete_db", "argument": "all"}')
+except ValidationError as err:
+    print("Blocked invalid action:", err.errors()[0]["msg"])
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Chain-of-Thought Reasoning}
+\label{sec:cot_reasoning}
+
+\index{Chain-of-Thought (CoT)}
+Complex logical, arithmetic, and multi-hop queries often fail under direct single-step answering because an autoregressive model must emit the final answer in its very first tokens. \textbf{Chain-of-Thought (CoT)} prompting \cite{wei2022cot} instructs or demonstrates intermediate step-by-step reasoning before producing the final conclusion (Figure~\ref{fig:cot_reasoning}). Generating explicit intermediate tokens allocates extra computation to decompose constraints, surface sub-results, and improve accuracy across symbolic and commonsense tasks.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig4_3.jpg}
+    \caption{Chain-of-Thought Reasoning and Cognitive Sequencing in LLMs}
+    \label{fig:cot_reasoning}
+\end{figure}
+
+Table~\ref{tab:sequencing_methodologies} compares the principal variants of sequential CoT prompting.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Sequential Chain-of-Thought Methodologies}
+\label{tab:sequencing_methodologies}
+\begin{tabularx}{\textwidth}{p{3cm} X X}
+\toprule
+\textbf{Methodology} & \textbf{Mechanism} & \textbf{Primary Operational Advantage} \\
+\midrule
+\textbf{Few-Shot CoT} & Supplies curated step-by-step reasoning examples before the query \cite{wei2022cot}. & Enforces exact domain reasoning style and output schema. \\
+\addlinespace
+\textbf{Zero-Shot CoT} & Appends a trigger phrase (e.g., ``Let's think step by step'') without examples. & Zero manual example curation; quick baseline boost. \\
+\addlinespace
+\textbf{Auto-CoT} & Clusters queries and automatically generates diverse CoT demonstrations. & Eliminates manual demonstration authoring at scale. \\
+\addlinespace
+\textbf{Self-Consistency} & Samples multiple CoT paths and takes majority vote \cite{wang2023selfconsistency}. & Smooths single-path probabilistic mistakes. \\
+\addlinespace
+\textbf{Verification Chains} & Adds a post-check auditing each step against explicit rules. & Catches arithmetic or policy drift mid-sequence. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Tree-of-Thought Reasoning and Self-Consistency}
+\label{sec:tot_self_consistency}
+
+\index{Tree-of-Thought (ToT)}
+\index{Self-Consistency}
+While linear CoT provides substantial gains, it cannot backtrack: a single early arithmetic or logic mistake corrupts the rest of the trajectory. Two extensions address single-path brittleness:
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Self-Consistency:} Instead of greedy decoding ($T=0$), Wang et al.\ \cite{wang2023selfconsistency} sample $K$ independent CoT reasoning paths at higher temperature and select the most frequent final answer via majority voting. Diverse paths that arrive at the same answer reinforce confidence.
+    \item \textbf{Tree-of-Thought (ToT):} Yao et al.\ \cite{yao2023tot} generalize CoT onto classical search trees (Chapter~3). At each intermediate thought state, a generator proposes $b$ candidate next thoughts, a self-evaluator scores their promise (e.g., ``sure'', ``maybe'', ``impossible''), and a controller traverses the tree using \textbf{Breadth-First Search (BFS)}, \textbf{Depth-First Search (DFS)} with backtracking, or \textbf{Beam Search}.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Architectural Comparison: Chain-of-Thought vs.\ Tree-of-Thought}
+\label{tab:cot_vs_tot}
+\begin{tabularx}{\textwidth}{p{3cm} X X}
+\toprule
+\textbf{Aspect} & \textbf{Linear Sequencing (CoT)} & \textbf{Tree-of-Thought (ToT)} \\
+\midrule
+\textbf{Trajectory} & Single linear autoregressive path & Multiple branching paths over state tree \\
+\addlinespace
+\textbf{Error Recovery} & No backtracking; early errors propagate & Lookahead scoring and explicit backtracking \\
+\addlinespace
+\textbf{Compute Cost} & Moderate ($1\times$ trajectory tokens) & High (branching factor $\times$ depth calls) \\
+\addlinespace
+\textbf{Best Use Case} & Standard multi-step QA and tool prep & Combinatorial puzzles, planning, formal synthesis \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{algobox}[Algorithm 5.1: Tree-of-Thought Breadth-First Search (ToT-BFS)]
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Initialize beam $S_0 \leftarrow \{x\}$ (initial problem state), depth limit $T$, branching factor $k$, beam width $b$.
+    \item \textbf{For} $t = 1 \dots T$:
+    \begin{itemize}[leftmargin=*,itemsep=1pt]
+        \item Expand each partial state $s \in S_{t-1}$ using thought generator $G(s, k)$ to obtain candidates $C_t$.
+        \item Score every candidate $c \in C_t$ via state evaluator $V(c) \in [0, 1]$ (pruning dead ends).
+        \item Select top-$b$ highest-scoring candidates to form $S_t$.
+    \end{itemize}
+    \item Return highest-scoring complete solution from $S_T$.
+\end{enumerate}
+\end{algobox}
+
+\begin{keyconcept}[Worked Numerical Example: Why Self-Consistency Boosts Accuracy]
+Suppose a single CoT chain solves a multi-step campus credit-audit problem correctly with probability $p = 0.70$. If we sample $K = 5$ independent CoT paths and take a majority vote ($\ge 3$ matching correct answers), assuming conditionally independent error modes, the Binomial success probability rises to:
+\[
+P(\text{majority correct}) = \sum_{i=3}^{5} \binom{5}{i}(0.70)^i(0.30)^{5-i} = 0.3087 + 0.36015 + 0.16807 \approx 0.8369 \;(83.69\%).
+\]
+Majority voting delivers a $+13.69$ percentage-point reliability gain without modifying model weights, trading $5\times$ inference tokens for substantially lower variance.
+\end{keyconcept}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.6cm and 0.65cm,
+    root/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=2.3cm, minimum height=0.6cm, font=\scriptsize\bfseries, align=center},
+    good/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=2.2cm, minimum height=0.55cm, font=\scriptsize, align=center},
+    pruned/.style={rectangle, draw=pitfallframe, fill=pitfallbg, rounded corners=2pt, dashed, minimum width=2.1cm, minimum height=0.55cm, font=\scriptsize, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    \node[root] (r) {Goal State $x$\\(Schedule Lab)};
+    \node[good, below left=0.8cm and 1.2cm of r] (t1) {Branch A ($V=0.85$)\\Check Room Free};
+    \node[pruned, below right=0.8cm and 1.2cm of r] (t2) {Branch B ($V=0.15$)\\Conflict (Pruned)};
+    \node[good, below left=0.75cm and -0.2cm of t1] (t1a) {Confirm Slot ($V=0.92$)};
+    \node[pruned, below right=0.75cm and -0.2cm of t1] (t1b) {Exam Overlap ($V=0.20$)};
+    \draw[arr] (r) -- (t1);
+    \draw[arr, dashed, color=pitfallframe] (r) -- (t2);
+    \draw[arr] (t1) -- (t1a);
+    \draw[arr, dashed, color=pitfallframe] (t1) -- (t1b);
+\end{tikzpicture}
+\caption{Tree-of-Thought Search Tree Showing State Evaluation and Pruning of Dead-End Reasoning Branches}
+\label{fig:tot_search_tree}
+\end{figure}
+
+\section{Task Decomposition, Plan-and-Execute and ReAct}
+\label{sec:decomposition_plan_react}
+
+\index{Task Decomposition}
+\index{Plan-and-Execute}
+\index{ReAct}
+\index{ReWOO}
+To handle multi-part goals reliably, agents decompose monolithic directives into smaller, verifiable subtasks (Figure~\ref{fig:task_decomposition} and Table~\ref{tab:decomposition_benefits}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig4_1.jpg}
+    \caption{Task Decomposition in Agentic AI}
+    \label{fig:task_decomposition}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Operational and Architectural Benefits of Task Decomposition}
+\label{tab:decomposition_benefits}
+\begin{tabularx}{\textwidth}{p{3.3cm} X}
+\toprule
+\textbf{Computational Benefit} & \textbf{Architectural Description} \\
+\midrule
+\textbf{Cognitive Load Reduction} & Focuses attention on one atomic sub-goal at a time, minimizing context clutter. \\
+\addlinespace
+\textbf{Accuracy \& Verification} & Smaller subtasks have crisp inputs/outputs that can be unit-tested individually. \\
+\addlinespace
+\textbf{Parallel Execution} & Independent subtasks execute concurrently, cutting wall-clock latency. \\
+\addlinespace
+\textbf{Debugging \& Localization} & API timeouts or logic errors localize cleanly to a single subtask node. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Five decomposition and execution strategies dominate modern agent engineering (Figure~\ref{fig:mechanics_decomposition}):
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{ReAct (Reason + Act):} Interleaves \emph{Thought}, \emph{Action}, and \emph{Observation} steps dynamically \cite{yao2023react} (Figure~\ref{fig:react_flow}). Ideal when next steps depend on unexpected tool outputs, though repeated LLM round-trips increase latency and token cost because every new iteration re-sends the growing prompt history.
+    \item \textbf{Plan-and-Execute:} Separates strategic planning (generating an ordered task list upfront via a strong frontier model) from step-by-step execution (handled by a lighter worker model), triggering replanning only when a step fails or deviates from expected postconditions.
+    \item \textbf{ReWOO (Reasoning Without Observation):} Decouples planning from tool execution by generating a complete dependency graph of tool calls with symbolic placeholders (\texttt{\#E1}, \texttt{\#E2}) upfront, executing independent tools in parallel, and calling a solver LLM once at the end \cite{xu2023rewoo}. When checking 4 independent department approvals, ReWOO requires only $2$ total LLM invocations instead of $5$ sequential turns, slashing wall-clock latency and duplicate prompt tokens.
+    \item \textbf{As-Needed Decomposition (ADaPT):} Attempts direct execution first and recursively decomposes a task only when the executor fails \cite{prasad2024adapt}, avoiding over-planning overhead on easy queries while preserving depth for hard tasks.
+    \item \textbf{Decomposed Prompting (DecomP):} Delegates each sub-task type to a specialized prompt module, symbolic function, or external retriever, treating sub-tasks as modular subroutines rather than monolithic single-prompt steps.
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig4_2.jpg}
+    \caption{The Mechanics and Strategies of Agentic AI Task Decomposition}
+    \label{fig:mechanics_decomposition}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_4.jpg}
+    \caption{ReAct Execution Flow: Interleaving Thought, Action, and Observation}
+    \label{fig:react_flow}
+\end{figure}
+
+\begin{tryitbox}[Minimal ReAct Agent From Scratch (Python 3.10+)]
+Teaching concepts before frameworks: this self-contained loop parses \texttt{Thought/Action/Action Input} text and feeds deterministic tool observations back until \texttt{Final Answer} (tested offline on Python~3.10.9; see Lab~1 for the full experiment).
+\begin{lstlisting}[caption={ReAct Agent Loop From Scratch (Tested Python 3.10.9)}]
+import re
+
+TOOLS = {
+    "attendance": lambda sid: "82%" if sid == "22CS101" else "68%",
+    "min_required": lambda _: "75%",
+}
+
+def mock_llm(prompt: str) -> str:
+    if "Observation: 82%" in prompt and "Observation: 75%" not in prompt:
+        return "Thought: Now check minimum required attendance.\nAction: min_required[exam]"
+    if "Observation: 75%" in prompt:
+        return "Thought: 82% >= 75%, student is eligible.\nFinal Answer: Student 22CS101 is eligible (82% >= 75%)."
+    return "Thought: Check student attendance first.\nAction: attendance[22CS101]"
+
+def run_react(goal: str, max_steps: int = 5) -> str:
+    scratchpad = f"Goal: {goal}\n"
+    for _ in range(max_steps):
+        reply = mock_llm(scratchpad)
+        scratchpad += reply + "\n"
+        if "Final Answer:" in reply:
+            return reply.split("Final Answer:", 1)[1].strip()
+        m = re.search(r"Action:\s*(\w+)\[([^\]]+)\]", reply)
+        if not m or m.group(1) not in TOOLS:
+            return "Error: invalid tool call."
+        obs = TOOLS[m.group(1)](m.group(2).strip())
+        scratchpad += f"Observation: {obs}\n"
+    return "Stopped: max_steps exceeded."
+
+print(run_react("Check if 22CS101 meets exam attendance eligibility"))
+\end{lstlisting}
+\noindent\textbf{Expected Output:} \texttt{Student 22CS101 is eligible (82\% >= 75\%).}
+\end{tryitbox}
+
+\begin{keyconcept}[Worked Execution Trace: Decoupling Planning via ReWOO Symbolic Variables]
+For the multi-subject query ``Compare my attendance in CS401 and CS402 against the 75\% rule,'' a \textbf{ReWOO} planner emits one symbolic dependency DAG upfront rather than 3 sequential LLM turns:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \texttt{Plan 1:} \texttt{\#E1 = get\_attendance("22CS101", "CS401")} (independent $\to$ runs in parallel)
+    \item \texttt{Plan 2:} \texttt{\#E2 = get\_attendance("22CS101", "CS402")} (independent $\to$ runs in parallel)
+    \item \texttt{Plan 3:} \texttt{\#E3 = get\_min\_attendance("exam\_eligibility")} (independent $\to$ runs in parallel)
+    \item \texttt{Solver LLM (single final pass):} Substitutes \texttt{\#E1=82\%}, \texttt{\#E2=69\%}, \texttt{\#E3=75\%} and produces the comparison. Total LLM calls drop from 4 to 2.
+\end{itemize}
+\end{keyconcept}
+
+\begin{commonpitfall}[Unbounded ReAct Loops and Prompt-Schema Drift]
+Without a strict \texttt{max\_steps} bound and Pydantic/regex action validation, a confused LLM can repeatedly call the same failing tool with identical arguments, exhausting token budgets in seconds. Production ReAct loops must cap retries, maintain a \emph{visited-action hash} to detect repetitive loops early, and enforce deterministic fallback messages.
+\end{commonpitfall}
+
+\section{Reflection, Reflexion and Self-Correction Loops}
+\label{sec:reflection_self_correction}
+
+\index{Reflection}
+\index{Reflexion}
+\index{Self-Correction}
+Reflective agents audit their own intermediate outputs before terminating (Figure~\ref{fig:reflection_mechanisms}). Three architectural variants exist:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Intrinsic Self-Reflection:} The model critiques its own previous draft via a meta-prompt using only internal parametric knowledge. Fast, but prone to validating its own hallucinations.
+    \item \textbf{Reflexion (Gated External Feedback):} Shinn et al.\ \cite{shinn2023reflexion} trigger reflection using objective external signals---such as unit tests, compilers, or schema validators---storing verbal lessons in episodic memory across trials.
+    \item \textbf{Generator--Critic Multi-Agent Reflection:} A separate Critic persona audits the Generator's output against an explicit rubric, reducing self-confirmation bias.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig4_4.jpg}
+    \caption{Reflection Mechanisms: Meta-Cognitive Evaluations in Agentic AI}
+    \label{fig:reflection_mechanisms}
+\end{figure}
+
+\begin{goingdeeper}[Correctness vs.\ Faithfulness, Rumination, and Iteration Limits]
+Empirical evaluations of instruction-following and reasoning models reveal critical operational boundaries (Table~\ref{tab:self_correction_constraints}):
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Correctness vs.\ Faithfulness Dichotomy:} Models often answer user questions plausibly from parametric weights while failing strict \emph{faithfulness} (grounding every claim solely in retrieved evidence and abstaining when evidence is missing).
+    \item \textbf{Rumination and Over-Editing:} Unrestricted self-correction loops can trap reasoning models in repetitive ``rumination'' cycles, where accuracy plateaus or even drops after 1--2 unguided passes as the model introduces errors into previously valid steps.
+    \item \textbf{External Verifier Rule:} Always gate reflection loops on deterministic signals (tests, SQL execution, schema checks) and enforce strict iteration caps ($1$--$3$ retries).
+\end{enumerate}
+\end{goingdeeper}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Operational Realities and Constraints of Self-Correction Loops}
+\label{tab:self_correction_constraints}
+\begin{tabularx}{\textwidth}{p{3.6cm} X}
+\toprule
+\textbf{System Dynamic} & \textbf{Production Engineering Guideline} \\
+\midrule
+\textbf{Formatting \& Syntax} & Iterative refinement works well when a parser or schema validator supplies exact error locations. \\
+\addlinespace
+\textbf{Iteration Decay} & Gains diminish sharply after 1--2 correction passes; bound loops explicitly. \\
+\addlinespace
+\textbf{Confidence / Self-Bias} & Without an external oracle (compiler, unit test, retriever), models often reinforce initial mistakes. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{pausereflect}[When Does Self-Correction Actually Work?]
+Ask yourself: if an LLM makes an unverified factual mistake in Draft~1 (e.g., citing an outdated attendance threshold from memory), why will simply asking it ``Are you sure? Please reflect and fix errors'' in Draft~2 often fail? What concrete external tool or signal in Chapter~5 turns ungrounded reflection into reliable \emph{Reflexion}?
+\end{pausereflect}
+
+\begin{indiancontext}[Prompting Across Multilingual Indian Campus & Civic Workflows]
+Indian student and citizen users frequently mix English with regional vocabulary (e.g., ``hostel fees due kab tak bharna hai?'' or ``semester supply fee cutoff enti?''). Instead of writing brittle language-specific rules inside a single monolithic prompt, effective Indian deployments pair: (1) a normalized system prompt specifying canonical English tool schemas, (2) Unicode-safe entity extraction for Indian identifiers (roll numbers, Aadhaar-masked tokens, \texttt{INR}/$\text{Rs.}$ currency), and (3) few-shot code-mixed examples so structured Pydantic outputs remain stable across regional phrasing.
+\end{indiancontext}
+
+\section{Learning from Feedback and Autonomous Improvement}
+\label{sec:feedback_autonomous_improvement}
+
+\index{Learning from Feedback}
+To improve across episodes without changing model weights online, agents ingest five modalities of feedback: (1) explicit \textbf{human corrections}, (2) \textbf{reward signals} in RL, (3) \textbf{environmental status codes}, (4) \textbf{automated unit tests/linters}, and (5) \textbf{implicit telemetry} (user retries or abandonment). At training time, these signals optimize models via Supervised Fine-Tuning (SFT), Reinforcement Learning from Human Feedback (RLHF) \cite{ouyang2022rlhf}, Direct Preference Optimization (DPO) \cite{rafailov2023dpo}, and Verifiable Rewards (Chapter~10). At runtime, agents record distilled failure lessons in episodic memory or compile improved prompt instructions automatically (Figure~\ref{fig:autonomous_improvement}) using frameworks such as DSPy \cite{khattab2024dspy}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig4_5.jpg}
+    \caption{Closed-Loop Feedback and Autonomous Improvement Trajectory}
+    \label{fig:autonomous_improvement}
+\end{figure}
+
+\begin{tryitbox}[Simulating ReWOO Symbolic Parallel Planning vs.\ Sequential ReAct (Python 3.10+)]
+This standalone snippet demonstrates how ReWOO plans all independent lookups upfront (\texttt{\#E1}, \texttt{\#E2}), executes them cleanly in one batch, and passes resolved variables to a single final synthesis step (tested on Python~3.10.9).
+\begin{lstlisting}[caption={ReWOO Symbolic Dependency Substitution Pattern (Tested Python 3.10.9)}]
+TOOLS = {"att": lambda c: "82%" if c == "CS401" else "69%", "rule": lambda _: "75%"}
+plan = [("#E1", "att", "CS401"), ("#E2", "att", "CS402"), ("#E3", "rule", "exam")]
+
+env = {}
+for var, tool, arg in plan:
+    env[var] = TOOLS[tool](arg)
+
+print("Resolved symbols:", env)
+print(f"Solver Summary: CS401={env['#E1']}, CS402={env['#E2']} vs required {env['#E3']}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{The Four Core Agentic Design Patterns}
+\label{sec:four_design_patterns}
+
+\index{Agentic Design Patterns}
+Across frameworks and industries, virtually all LLM agent architectures assemble four fundamental design patterns (Table~\ref{tab:four_patterns}):
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Reflection:} Critique-and-revise loops grounded in external checks or critic personas.
+    \item \textbf{Tool Use:} Binding functions, APIs, databases, and code sandboxes via typed schemas or MCP (Chapter~7).
+    \item \textbf{Planning:} Decomposing goals into ordered subtasks, DAGs, or branching search trajectories (ReAct, Plan-and-Execute, ToT).
+    \item \textbf{Multi-Agent Collaboration:} Splitting complex workflows across specialized roles (researcher, coder, verifier, supervisor) (Chapter~8).
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The Four Core Agentic Design Patterns Applied to the Campus Assistant}
+\label{tab:four_patterns}
+\begin{tabularx}{\textwidth}{p{2.5cm}XXX}
+\toprule
+\textbf{Pattern} & \textbf{Core Mechanism} & \textbf{Primary Benefit} & \textbf{Campus Assistant Example} \\
+\midrule
+\textbf{Reflection} & Generate $\to$ verify $\to$ revise loop & Catches schema/policy errors before output & Re-checks drafted email against semester dates \\
+\textbf{Tool Use} & Structured function / API invocation & Grounds answers in live data & Queries attendance DB and exam timetable API \\
+\textbf{Planning} & Subtask decomposition & Handles multi-step dependencies & Plans dues clearance $\to$ form fill $\to$ slot book \\
+\textbf{Multi-Agent} & Specialized collaborating roles & Separation of duties & Academic Advisor Agent + Placement Agent + Critic \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Reasoning Models and Test-Time Compute}
+\label{sec:reasoning_models_ttc}
+
+\index{Test-Time Compute}
+\index{Reasoning Models}
+Between 2024 and 2026, Large Reasoning Models (LRMs)---such as OpenAI's o-series and DeepSeek-R1 \cite{deepseek2025r1}---shifted part of the compute budget from pre-training to inference (\textbf{test-time compute}). Trained via reinforcement learning on verifiable math, logic, and coding tasks, these models generate internal reasoning tokens (such as \texttt{<think>} traces) that explore hypotheses, backtrack, and self-verify automatically before producing a final response.
+
+This shift changes prompt engineering: instead of hand-crafting long few-shot CoT demonstrations, developers focus on \textbf{goal clarity, strict constraints, tool schemas, and reasoning-effort budgets}. Because excessive internal thinking inflates token costs and latency---and can trigger ``overthinking'' on simple lookups---modern production systems route routine queries to fast standard models while reserving reasoning models for complex multi-step planning (Chapter~10 and Chapter~13).
+
+\subsection{Hybrid Reasoning Controller and Self-Consistency Trade-Offs}
+Combining Chapters~4 and~5 reveals why production architectures rarely run a single reasoning strategy across every user turn. A hybrid controller inspects query complexity upfront: simple factual queries execute via zero-shot RAG ($1\times$ inference), arithmetic or table lookups compile deterministic Python expressions via PAL ($1\times$ + sandbox execution), dynamic unknown multi-tool goals invoke ReAct or ReWOO, and genuinely ambiguous policy conflicts sample $K=3\text{--}5$ Self-Consistency paths or MCTS rollouts.
+
+\begin{tryitbox}[Self-Consistency Majority Voter Over Noisy Reasoning Traces (Python 3.10+)]
+Demonstrating how aggregating independent reasoning samples stabilizes numeric accuracy even when individual paths experience occasional arithmetic slips (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Self-Consistency Majority Voting Aggregator (Tested Python 3.10.9)}]
+from collections import Counter
+
+sampled_answers = ["18%", "18%", "12%", "18%", "15%"]  # 5 sampled CoT paths
+counts = Counter(sampled_answers)
+winner, votes = counts.most_common(1)[0]
+print(f"Consensus GST Slab: {winner} ({votes}/{len(sampled_answers)} paths agree)")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Monte Carlo Tree Search (MCTS) and Program-Aided Reasoning (PAL)}
+\label{sec:mcts_and_pal}
+
+\index{Monte Carlo Tree Search (MCTS)}
+\index{Program-Aided Language Models (PAL)}
+Two advanced reasoning enhancements marry external search optimization and deterministic execution directly inside the cognitive trajectory:
+
+\subsection{Program-Aided Language Models (PAL)}
+In classical Chain-of-Thought, LLMs attempt multi-step arithmetic inside free-form prose---leading to frequent digit slips on interest calculations, weighted CGPA formulas, or calendar offsets. \textbf{Program-Aided Language Models (PAL)} instruct the LLM to preserve natural-language decomposition solely as comments while emitting executable Python variables and expressions that offload computation cleanly to an external interpreter.
+
+\begin{tryitbox}[Program-Aided (PAL) Deterministic Weighted GPA Computation (Python 3.10+)]
+Rather than guessing weighted division in prose, a PAL agent emits explicit variable assignments executed deterministically in Python (tested on Python~3.10.9).
+\begin{lstlisting}[caption={PAL-Style Commented Code Execution for Academic Credit Audit (Tested Python 3.10.9)}]
+# Q: Compute SGPA for CS401 (4cr, 9gp), CS402 (3cr, 8gp), CS403L (2cr, 10gp)
+credits = [4, 3, 2]
+grade_points = [9, 8, 10]
+total_weighted = sum(c * g for c, g in zip(credits, grade_points))
+sgpa = round(total_weighted / sum(credits), 2)
+print(f"Weighted total={total_weighted}, SGPA={sgpa}")
+\end{lstlisting}
+\end{tryitbox}
+
+\subsection{Monte Carlo Tree Search (MCTS) in Language Agents (LATS)}
+While ToT-BFS maintains fixed breadth heuristics, complex coding and web tasks often require balancing exploration of unfamiliar branches against deep exploitation of high-reward trajectories. Systems such as \textbf{Language Agent Tree Search (LATS)} unify ReAct tool execution with classical \textbf{Monte Carlo Tree Search (MCTS)} over four iterative phases:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Selection:} Traverse from the root reasoning node by choosing child action $a$ maximizing the \textbf{PUCT} upper-confidence criterion:
+    \begin{equation}
+    \mathrm{PUCT}(s, a) = Q(s, a) + c_{\text{puct}}\, P(s, a)\frac{\sqrt{N(s)}}{1 + N(s, a)}
+    \label{eq:mcts_puct}
+    \end{equation}
+    where $Q(s, a)$ is average backed-up value, $P(s, a)$ is prior action likelihood, $N(s)$ is parent visits, and $N(s, a)$ counts child visits.
+    \item \textbf{Expansion:} Generate $b$ candidate next tool calls or thoughts at the selected frontier leaf.
+    \item \textbf{Evaluation & Simulation:} Execute real tool steps or LLM value estimates to measure actual pass/fail environment scores.
+    \item \textbf{Backpropagation:} Propagate scalar reward back up visited ancestor states, updating $N(s, a)$ and mean $Q(s, a)$ so subsequent rollouts prune dead trajectories automatically.
+\end{enumerate}
+
+\begin{casestudybox}[Campus Assistant Agent: Choosing Between ReAct, ReWOO, and Reasoning Models]
+\textbf{Scenario:} A student asks: \emph{``Compare my attendance across all 5 enrolled subjects and tell me which ones risk falling below 75\% if I miss tomorrow's classes.''}\\
+\textbf{Design Choice:} Standard ReAct makes 5 sequential LLM calls (one per subject lookup). Switching to a \textbf{ReWOO / parallel tool-calling plan} executes all 5 subject queries concurrently, then uses one deterministic Python calculation plus a concise summary---cutting latency by over $60\%$ and eliminating arithmetic hallucinations.
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 5: Prompting and ReAct Prototype for Campus Assistant]
+Build a prompt-template suite and a from-scratch ReAct loop in Python (with Pydantic output validation) that handles at least three Campus Assistant tools (\texttt{get\_attendance}, \texttt{get\_exam\_dates}, \texttt{calculate\_shortfall}). Verify that invalid tool arguments are rejected gracefully.
+\end{miniprojectbox}
+
+\section{Worked Agent Transcripts: Diagnosing Failures Across Reasoning Patterns}
+\label{sec:worked_transcripts_ch5}
+
+To appreciate why modern architectures graduate from single-shot prompts to ReAct, ReWOO, and Gated Reflexion, examine how each pattern reacts when checking whether student \texttt{22CS101} can register an honors overload:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Single-Pass Prompt Failure:} Emits plausible advice (\emph{``Honors students usually need 8.5 CGPA''}) from pre-trained weights without noticing that the 2026 university ordinance lowered the threshold to $8.0$ CGPA with zero active backlogs.
+    \item \textbf{Unguided Reflection Failure (Rumination):} Draft 1 invents $8.5$ CGPA; prompting \emph{``Check your answer carefully''} makes Draft 2 apologize and alter the number to $8.2$ CGPA---still completely ungrounded because no external tool ran!
+    \item \textbf{Gated Reflexion Recovery:} Draft 1 calls \texttt{sql\_query("SELECT cgpa, backlogs FROM students WHERE id=22CS101")} with syntax error \texttt{WHERE id=22CS101} (unquoted string). SQLite returns \texttt{OperationalError: no such column}. Reflexion feeds that exact deterministic error signal back into Thought~2, which emits \texttt{WHERE sid='22CS101'} cleanly and checks ordinance chunks via RAG before finalizing.
+\end{itemize}
+
+\begin{tryitbox}[Tree-of-Thought BFS Timetable Conflict Solver (Python 3.10+)]
+Demonstrating Algorithm~5.1 (ToT-BFS) exploring candidate slot branches, pruning clashing rooms immediately, and expanding only top-scoring valid paths (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={ToT-BFS Search and Pruning Over Candidate Lab Schedules (Tested Python 3.10.9)}]
+CANDIDATES = {
+    "Mon_10AM": [("Room_A", 0.92), ("Room_B_Clash", 0.10)],
+    "Tue_02PM": [("Room_C", 0.88), ("Room_D_Maint", 0.15)],
+}
+beam = []
+for day, rooms in CANDIDATES.items():
+    for room, score in rooms:
+        if score >= 0.50:  # Prune dead-end branches early
+            beam.append((score, day, room))
+beam.sort(reverse=True)
+print("Top ToT-BFS schedules:", beam)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Common Prompt Anti-Patterns and PUCT Branch Intuition}
+\label{sec:prompt_antipatterns_puct}
+
+When building real agents with 3B--14B open models or frontier APIs, small wording flaws often explain $70\%$ of observed tool-calling failures. Table~\ref{tab:ch5_antipatterns} lists five widespread anti-patterns and their disciplined replacements.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Five Common Prompt Engineering Anti-Patterns and Clean Production Fixes}
+\label{tab:ch5_antipatterns}
+\begin{tabularx}{\textwidth}{p{2.9cm}XX}
+\toprule
+\textbf{Anti-Pattern} & \textbf{Typical Flawed Phrasing} & \textbf{Clean System Correction} \\
+\midrule
+\textbf{Double Negatives} & ``Do not forget not to skip attendance check'' & ``Always call \texttt{check\_attendance} before answering'' \\
+\textbf{Unbounded Role} & ``You are a helpful AI assistant'' & Define scoped tools, read-only rules, and abstention fallback \\
+\textbf{Conflicting Directives} & ``Reply fast in 1 line'' + ``Explain every detail step by step'' & Specify explicit field budgets (\texttt{reason}: max 25 words) \\
+\textbf{Raw Mixed Data} & Appending webpage text straight after system instructions & Wrap retrieved text inside \texttt{<context>...</context>} data tags \\
+\textbf{Prose Format Rules} & ``Please return nice JSON without extra text'' & Enforce native Pydantic / CFG constrained decoding schemas \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keyconcept}[Worked PUCT Exploration Calculation in MCTS / LATS]
+Suppose an LATS coding agent inspects root node $s$ with total parent visits $N(s) = 9$ and exploration constant $c_{\text{puct}} = 1.5$. Two child patches remain: Patch~A already failed once ($Q = 0.20, P = 0.60, N = 6$), while Patch~B was tried less often ($Q = 0.35, P = 0.40, N = 2$). Using Equation~\eqref{eq:mcts_puct}:
+\[
+\mathrm{PUCT}(A) = 0.20 + 1.5(0.60)\frac{\sqrt{9}}{1+6} = 0.20 + 0.386 = 0.586,
+\]
+\[
+\mathrm{PUCT}(B) = 0.35 + 1.5(0.40)\frac{\sqrt{9}}{1+2} = 0.35 + 0.600 = 0.950.
+\]
+MCTS cleanly selects Patch~B, balancing observed success $Q$ with uncertainty over lightly explored candidates.
+\end{keyconcept}
+
+\section{Token-Cost Economics: ReAct vs.\ ReWOO & Verifier-Gated Reflexion}
+\label{sec:token_economics_reflexion_ch5}
+
+Why does switching a 4-step workflow from naive sequential ReAct to upfront ReWOO or Plan-and-Execute slash cloud inference bills so sharply? Every sequential ReAct call re-sends the growing prompt prefix! Suppose base system + tool schemas equal $P = 2{,}000$ tokens and each Thought+Action+Observation appends $\Delta = 300$ tokens. Over $k = 5$ sequential turns, cumulative input tokens equal:
+\[
+\sum_{t=0}^{4} (2000 + 300 t) = 2000 + 2300 + 2600 + 2900 + 3200 = 13{,}000\text{ input tokens!}
+\]
+By contrast, \textbf{ReWOO} sends $2{,}000$ tokens once to the Planner (emitting \texttt{\#E1..\#E4} tool DAG) and roughly $3{,}200$ tokens once to the final Solver ($5{,}200$ total input tokens---a $60\%$ token savings and $5\times$ faster parallel tool execution whenever lookups are independent!).
+
+\begin{tryitbox}[Deterministic Verifier-Gated Reflexion Repair Loop (Python 3.10+)]
+Contrasting ungrounded retrying against Reflexion guided by an external schema validator that pinpoints the exact missing field for deterministic self-repair (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Gated Reflexion Loop With Deterministic Validator Feedback (Tested Python 3.10.9)}]
+def validate_payload(d: dict) -> str | None:
+    if "sid" not in d: return "Missing required key 'sid'."
+    if not (0.0 <= d.get("cgpa", -1) <= 10.0): return "CGPA must lie in [0.0, 10.0]."
+    return None
+
+drafts = [{"cgpa": 8.4}, {"sid": "22CS101", "cgpa": 8.4}]
+for trial, payload in enumerate(drafts, 1):
+    err = validate_payload(payload)
+    if not err:
+        print(f"Trial {trial}: VERIFIED -> {payload}")
+        break
+    print(f"Trial {trial}: Validator feedback='{err}' -> Triggering targeted repair")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Practical Decision Guide: Matching Prompt Patterns to Campus Problems}
+\label{sec:ch5_pattern_guide}
+
+Learners often feel overwhelmed deciding whether a given student problem demands Zero-Shot, Chain-of-Thought (CoT), Self-Consistency, Tree-of-Thought (ToT), ReAct, ReWOO, or Reflexion. Running heavy search trees on simple classification tasks wastes latency, whereas applying single-pass Zero-Shot to multi-step tool queries triggers factual errors. Table~\ref{tab:ch5_pattern_selector} traces how \textbf{the exact same institutional domain} demands fundamentally different reasoning patterns depending on ambiguity and tool dependency.
+
+\begin{table}[htbp]
+\centering
+\caption{Side-by-side pattern selection across five concrete Campus Assistant problem variants.}
+\label{tab:ch5_pattern_selector}
+\begin{tabular}{@{}p{3.6cm}p{2.4cm}p{4.3cm}p{4.1cm}@{}}
+\toprule
+\textbf{Campus Task Scenario} & \textbf{Recommended Pattern} & \textbf{Why Simpler Patterns Fail} & \textbf{Expected Cost / Latency} \\ \midrule
+Classify feedback email into Hostel / Exam / Library & Zero-Shot + Pydantic JSON & CoT adds unnecessary 150 explanation tokens with zero accuracy gain & 1 call; $\sim 300\text{ ms}$; minimal cost \\
+Compute pro-rata semester tuition refund under $3$ deduction brackets & Few-Shot CoT + Python PAL & Mental transformer arithmetic slips on percentages and tax slabs & 1 LLM call + deterministic Python check \\
+Schedule $5$ viva rooms around faculty conflicts & Tree-of-Thought (BFS / Beam) & Linear CoT commits prematurely to Room~A without backtracking & $5$--$12$ node evaluations; higher cost \\
+Check live library book status and reserve pickup slot & ReAct (Reason + Act) & Parametric knowledge lacks today's live SQL inventory table & $2$--$4$ sequential LLM--Tool steps \\
+Generate SQL query failing schema check on first try & Gated Reflexion ($T_{\max}=2$) & One-shot generation repeats missing column aliases unless repaired & Up to $2\times$ baseline only on errors \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Why Schema-Constrained Decoding Eliminates 90\% of Tool Failures}
+\label{sec:ch5_cfg_decoding}
+
+Prompting an LLM strictly in prose (\emph{``Please reply ONLY in valid JSON without markdown fences''}) still fails in $5\%$--$12\%$ of multi-turn runs due to trailing commas or prose preambles. Production structured outputs eliminate syntax parsing crashes at the inference sampler itself using \textbf{Constrained Finite-State Decoding}: at each generation step, tokens that would violate the target JSON Schema's Context-Free Grammar (CFG) have their logits masked to $-\infty$ prior to Softmax! Thus every sampled token is mathematically guaranteed to parse cleanly into the downstream Python dataclass.
+
+\section{Worked End-to-End Prompt Progression: One Query Across Four Techniques}
+\label{sec:ch5_four_prompts_trace}
+
+Seeing different prompting styles applied to the \emph{exact same institutional problem} builds lasting design intuition faster than abstract definitions. Consider the rule: \textit{``Students require $75\%$ attendance for exam eligibility; medical condonation grants up to $+10\%$ provided overall raw attendance is at least $65\%$. Determine eligibility for roll number 22CS105 ($68\%$ raw attendance, verified clinic slip submitted).''}
+\begin{enumerate}
+    \item \textbf{Zero-Shot Prompt:} \texttt{"Student 22CS105 has 68\% raw attendance + clinic slip. Rule: 75\% min, +10\% medical max if >=65\%. Eligible?"} Risk: models occasionally skip checking the $65\%$ floor boundary under slight wording changes.
+    \item \textbf{Few-Shot Anchored Prompt:} Includes two compact input--output pairs (\texttt{62\%+slip -> INELIGIBLE (below 65\% floor)} and \texttt{70\%+slip -> ELIGIBLE (70+10 >= 75)}), stabilising boundary logic.
+    \item \textbf{Chain-of-Thought (CoT) Prompt:} Appends \texttt{"Check raw >= 65 floor first, add up to 10\%, compare with 75\%, emit PASS/FAIL JSON"}, surfacing verifiable intermediate checks ($68 \ge 65$; $68+10 = 78 \ge 75$).
+    \item \textbf{ReAct + Tool Grounded Prompt:} Instead of trusting user-typed numbers, the prompt exposes \texttt{get\_attendance(sid)} and \texttt{verify\_medical\_cert(sid)}, binding decisions strictly to live ERP observations rather than user claims!
+\end{enumerate}
+
+\section{Quantitative Cost Trace: ReAct vs.\ ReWOO Upfront Planning}
+\label{sec:ch5_rewoo_tokens}
+
+To appreciate why decoupled planners cut recurring prompt bills on $4$-tool workflows \cite{xu2023rewoo}, compare token consumption cleanly across one Campus Placement Check fetching attendance, dues, CGPA, and drive eligibility:
+\begin{itemize}
+    \item \textbf{Sequential ReAct ($4$ Round Trips):} System prefix ($600$ tok) + growing transcript must be re-prefilled at every single observation step: Turn~1 reads $600$, Turn~2 reads $750$, Turn~3 reads $920$, Turn~4 reads $1{,}100$ $\rightarrow$ total $= \mathbf{3{,}370\text{ input tokens}}$ across $4$ serial network round trips!
+    \item \textbf{ReWOO Symbolic Planner + Parallel Worker:} Planner reads prefix once ($600$ tok) emitting symbolic plan \texttt{\#E1..#E4}, Python executes all four read APIs concurrently ($0$ LLM cost during tool latency), and Solver runs once reading final merged facts ($850$ tok) $\rightarrow$ total $= \mathbf{1{,}450\text{ input tokens}}$ ($57\%$ token savings and $2\times$--$3\times$ lower wall-clock latency!).
+\end{itemize}
+
+\begin{tryitbox}[ReAct vs.\ ReWOO Cumulative Prefill Token Counter]
+Run this lightweight cost model to verify why quadratic prefix growth favours ReWOO whenever independent external tool queries can be planned upfront.
+\begin{lstlisting}[language=Python]
+def count_tokens_react(prefix, per_step_obs, steps):
+    total_in = 0
+    ctx = prefix
+    for _ in range(steps):
+        total_in += ctx
+        ctx += per_step_obs
+    return total_in
+
+def count_tokens_rewoo(prefix, per_step_obs, steps):
+    planner_in = prefix
+    solver_in = prefix + steps * per_step_obs
+    return planner_in + solver_in
+
+print("ReAct cumulative input :", count_tokens_react(600, 160, 4))
+print("ReWOO cumulative input :", count_tokens_rewoo(600, 160, 4))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Systematic Trade-Offs Among Reasoning Search Patterns}
+\label{sec:ch5_reasoning_comparison}
+
+As agentic design patterns evolved from linear CoT prompts toward dynamic search trees \cite{yao2023tot,shinn2023reflexion}, engineering teams discovered that higher benchmark scores frequently carry steep latency and monetary multipliers. Table~\ref{tab:ch5_pattern_costs} contrasts five major iterative reasoning paradigms across backtracking capability, feedback source, and worst-case compute cost so practitioners pick the lightest architecture capable of passing service-level agreements.
+
+\begin{table}[htbp]
+\centering
+\caption{Engineering trade-offs across single-pass, sampling, tree search, and reflective patterns.}
+\label{tab:ch5_pattern_costs}
+\begin{tabular}{@{}p{2.9cm}p{2.5cm}p{3.5cm}p{5.2cm}@{}}
+\toprule
+\textbf{Design Pattern} & \textbf{Backtracking?} & \textbf{Feedback Source} & \textbf{Compute Multiplier \& Best Use Case} \\ \midrule
+Single-Pass CoT & No & Parametric self-flow & $1\times$ baseline; clear well-specified math or single policy rules \\
+Self-Consistency ($K=5$) & Implicit voting & Modal answer agreement & $5\times$ output cost; reduces sampling noise on arithmetic checks \\
+ReWOO Planner & No (retry once) & Symbolic dependency resolution & $\sim 2$ LLM calls regardless of tool fan-out; fastest parallel lookup \\
+Tree-of-Thought (BFS) & Yes (width $b$) & Self-evaluated heuristic score & $b \cdot d$ node calls; combinatorial scheduling \& constraint layout \\
+Gated Reflexion ($T_{\max}=2$) & Yes (episodic) & External SQL / compiler errors & $1\times$ on clean pass, $\le 2.5\times$ on failure; self-healing code \& SQL \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{goingdeeper}[Why Reflexion Must Rely on External Grounding, Not Self-Confidence]
+Pure intrinsic self-critique—asking the identical frozen model ``Are you sure?'' without any new observation—frequently induces harmful flip-flopping where correct answers get revised into wrong ones. Reserve Reflexion strictly for tasks providing external non-LLM feedback: SQL syntax engines, Python pytest failures, schema validators, or verified document citations.
+\end{goingdeeper}
+
+\section{Summary}
+\label{sec:summary_ch5}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Structured prompting separates persistent \textbf{system prompts} from runtime \textbf{user prompts}, using zero-shot, few-shot, and role-based specifications.
+    \item \textbf{Structured outputs} enforced via Pydantic / JSON Schema prevent fragile parsing failures between LLM reasoning and deterministic tool code.
+    \item \textbf{Chain-of-Thought (CoT)} improves multi-step inference; \textbf{Self-Consistency} and \textbf{Tree-of-Thought (ToT)} add majority voting and backtracking search.
+    \item Task decomposition strategies---including \textbf{ReAct}, \textbf{Plan-and-Execute}, \textbf{ReWOO}, and \textbf{ADaPT}---trade latency, parallelism, and adaptability.
+    \item \textbf{Reflection} and \textbf{Reflexion} improve quality when gated by external verifiers (compilers, unit tests), whereas unguided reflection suffers from iteration decay and rumination.
+    \item All modern agents combine four core patterns: \textbf{Reflection, Tool Use, Planning, and Multi-Agent Collaboration}.
+    \item \textbf{Test-time compute reasoning models} internalize search and self-verification, shifting prompt engineering toward crisp constraints and budget control.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Prompt Canvas, Zero-Shot, Few-Shot, Structured Output, Pydantic, Chain-of-Thought (CoT), Self-Consistency, Tree-of-Thought (ToT), ReAct, ReWOO, Reflexion, Agentic Design Patterns, Test-Time Compute.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which reasoning strategy samples multiple diverse CoT chains and selects the majority-vote answer? (a) Zero-Shot CoT, (b) Self-Consistency, (c) ADaPT, (d) ReWOO.
+    \item What is the primary role of Pydantic or JSON Schema validation in an agent loop?
+    \item Distinguish between intrinsic self-reflection and gated Reflexion.
+    \item List the four core agentic design patterns.
+    \item Why can explicit few-shot CoT examples sometimes hurt or add unnecessary cost on modern test-time-compute reasoning models?
+    \item Fill in the blank: In \underline{\hspace{2.5cm}}, the planner generates symbolic variable placeholders (\texttt{\#E1}, \texttt{\#E2}) upfront to decouple planning from sequential observations.
+    \item What is ``rumination'' in an unguided LLM self-correction loop?
+    \item Match ToT-BFS vs.\ ToT-DFS: Which search strategy uses less peak memory on deep candidate thought trees?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare ReAct, Plan-and-Execute, and ReWOO in terms of LLM call count, parallelism, and adaptability to unexpected errors.
+    \item Explain the difference between ``correctness'' and ``faithfulness'' in grounded RAG/agent outputs.
+    \item Describe how Tree-of-Thought maps BFS and DFS search onto intermediate reasoning states.
+    \item Explain how linguistic clarity metrics (Type--Token Ratio, Flesch--Kincaid Grade Level) affect system-prompt reliability on compact SLMs.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} Calculate the Binomial majority-vote accuracy of Self-Consistency with $K = 7$ independent CoT samples when single-path accuracy is $p = 0.65$.
+    \item \textbf{Coding:} Extend the \texttt{run\_react} Try-It script in Section~\ref{sec:decomposition_plan_react} to record a structured JSON trace of every \texttt{(thought, action, observation)} turn and enforce a Pydantic schema on parsed actions.
+    \item \textbf{Coding:} Write a Python script implementing Self-Consistency ($K=5$ simulated reasoning samples) and compare majority-vote accuracy against single-sample accuracy when each path has $p=0.7$ correctness.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Analyze why unguided self-correction can degrade performance after 2--3 passes, and design a gated Reflexion loop using Python unit tests for an automated SQL query generator.
+    \item Given a Campus Placement Assistant that must screen resumes, query job eligibility criteria, and schedule interviews, map which parts use Reflection, Tool Use, Planning, and Multi-Agent patterns.
+    \item Design an ADaPT recursive decomposition controller for a university ERP workflow that invokes heavy sub-task splitting only when direct execution returns a missing-data error.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Evaluate the trade-offs between deploying a large test-time-compute reasoning model versus an ADaPT + ReWOO architecture backed by a compact LLM and symbolic verifiers for a high-volume Indian university helpdesk serving $50{,}000$ queries/day.
+    \item Critique DSPy declarative prompt optimization versus hand-engineered static system prompts for multilingual Indian workflows (English + Telugu/Hindi queries), detailing evaluation metrics, overfitting risks, and schema guarantees.
+\end{enumerate}
+
+% Unified references for Chapter 5 resolve through references.bib at the end of the textbook.

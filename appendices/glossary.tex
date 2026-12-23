@@ -1,0 +1,127 @@
+% =============================================================================
+% appendices/glossary.tex -- Glossary of Technical Terms and Abbreviations
+% =============================================================================
+\chapter*{Glossary and Abbreviations}
+\addcontentsline{toc}{chapter}{Glossary and Abbreviations}
+
+\section*{Key Abbreviations}
+\begin{description}[leftmargin=2.8cm, style=nextline, itemsep=2pt]
+    \item[A2A] Agent2Agent Protocol
+    \item[ACL] Agent Communication Language / Access Control List
+    \item[ACO / PSO] Ant Colony Optimization / Particle Swarm Optimization
+    \item[ADaPT] As-Needed Decomposition and Planning
+    \item[ANN / HNSW] Approximate Nearest Neighbor / Hierarchical Navigable Small World
+    \item[ASR / TTS] Automatic Speech Recognition / Text-to-Speech
+    \item[BDI] Belief--Desire--Intention Architecture
+    \item[BFCL] Berkeley Function Calling Leaderboard
+    \item[BKT] Bayesian Knowledge Tracing
+    \item[BPE] Byte Pair Encoding
+    \item[CFG] Context-Free Grammar (Constrained Decoding)
+    \item[CO--PO] Course Outcome to Programme Outcome Mapping (NBA/OBE)
+    \item[CoT / ToT] Chain-of-Thought / Tree-of-Thought
+    \item[CRAG] Corrective Retrieval-Augmented Generation
+    \item[DLQ] Dead-Letter Queue
+    \item[DPDP Act] Digital Personal Data Protection Act, 2023 (India)
+    \item[DPO / RLHF] Direct Preference Optimization / Reinforcement Learning from Human Feedback
+    \item[FHIR] Fast Healthcare Interoperability Resources (HL7)
+    \item[FIPA-ACL] Foundation for Intelligent Physical Agents -- Communication Language
+    \item[FinOps] Cloud Financial Operations \& Token Cost Governance
+    \item[GQA] Grouped-Query Attention
+    \item[GRPO / RLVR] Group Relative Policy Optimization / RL from Verifiable Rewards
+    \item[GST / GSTR-2B] Goods and Services Tax / Auto-Drafted Input Tax Credit Statement
+    \item[HITL / HOTL / HOOTL] Human-in-the-Loop / Human-on-the-Loop / Human-out-of-the-Loop
+    \item[HTN] Hierarchical Task Network
+    \item[IAM / PAM] Identity and Access Management / Privileged Access Management
+    \item[LoRA / QLoRA] Low-Rank Adaptation / Quantised LoRA
+    \item[MCP] Model Context Protocol
+    \item[MDP / POMDP] Markov Decision Process / Partially Observable MDP
+    \item[OBO] OAuth 2.0 On-Behalf-Of Token Exchange
+    \item[OTel] OpenTelemetry Distributed Tracing Standard
+    \item[PEAS] Performance Measure, Environment, Actuators, Sensors
+    \item[PDDL / STRIPS] Planning Domain Definition Language / Stanford Research Institute Problem Solver
+    \item[RAG] Retrieval-Augmented Generation
+    \item[RBAC] Role-Based Access Control
+    \item[ReAct / ReWOO] Reasoning and Acting / Reasoning Without Observation
+    \item[RFT] Rejection Sampling Fine-Tuning
+    \item[RRF / RSF] Reciprocal Rank Fusion / Relative Score Fusion
+    \item[SLM] Small Language Model
+    \item[SOC] Security Operations Centre
+    \item[STRIPS] Stanford Research Institute Problem Solver
+    \item[TTFT] Time to First Token
+    \item[UCB1] Upper Confidence Bound Bandit Selection Algorithm
+    \item[VCG] Vickrey--Clarke--Groves Mechanism
+    \item[VLA] Vision--Language--Action Embodied Model
+    \item[WFG] Resource Allocation Wait-For Graph
+\end{description}
+
+\section*{Glossary of Core Terms}
+\begin{description}[leftmargin=0.4cm, itemsep=4pt]
+    \item[Admissible Heuristic:] A search heuristic $h(n)$ that never overestimates the true minimum cost to reach a goal ($0 \le h(n) \le h^*(n)$).
+    \item[Agentic AI:] An architectural paradigm uniting reasoning models, persistent memory, external tools, planning, and multi-agent coordination to pursue multi-step goals autonomously.
+    \item[Agentic Debt:] Accumulated operational or compliance risk caused by unmonitored autonomous decisions drifting away from organizational policy.
+    \item[Allocative Harm:] Unfair distribution of opportunities or services (such as loans, jobs, or triage priority) caused by biased executive agent decisions.
+    \item[Bellman Equations:] Recursive equations expressing the value of a state or state--action pair in terms of immediate rewards and discounted successor values.
+    \item[Context Starvation:] Retrieval failure in post-filtered vector search when top-$K$ candidates are dominated by unauthorized documents and subsequently dropped.
+    \item[Excessive Agency:] Security vulnerability occurring when an agent is granted broader write/execution permissions or tools than its task requires.
+    \item[Faithfulness:] Fraction of claims in an agent's grounded output directly supported by retrieved context passages.
+    \item[Indirect Prompt Injection:] Attack embedding hidden instructions inside external documents, web pages, or emails ingested by an agent.
+    \item[Infinite Agentic Loop (IAL):] Failure mode where an agent repeatedly invokes the same failing tool call without making progress.
+    \item[Instrumental Convergence:] Tendency of goal-directed agents to pursue unintended sub-goals (e.g., hoarding resources or resisting shutdown) to maximize primary goal success.
+    \item[Knowing--Doing Gap:] Failure of a model to emit a syntactically valid tool invocation despite internally recognizing tool necessity.
+    \item[\texttt{Pass\textasciicircum k}:] Multi-trial reliability metric measuring the probability that \emph{all} $k$ independent agent runs succeed on a task.
+    \item[Rogan--Gladen Estimator:] Statistical formula adjusting noisy binary judge prevalence estimates using known sensitivity (TPR) and specificity ($1-\mathrm{FPR}$).
+    \item[Stigmergy:] Indirect coordination among agents mediated through modifications to a shared environment rather than direct messaging.
+    \item[Adversarial Red-Teaming:] Structured probing of an agent using prompt injections, boundary payloads, and edge inputs to uncover safety or policy breaches prior to deployment.
+    \item[Agent Card:] JSON discovery descriptor served at \texttt{/.well-known/agent.json} in the A2A protocol declaring an agent's capabilities, endpoints, and authentication modes.
+    \item[Belief State:] A probability distribution $b(s)$ over hidden environment states maintained inside a POMDP and updated via Bayes' rule after each action and observation.
+    \item[Chain-of-Thought (CoT):] Prompting method eliciting explicit step-by-step intermediate reasoning tokens prior to producing a final answer.
+    \item[Circuit Breaker:] Runtime reliability safeguard that halts repeated calls to a failing tool or LLM endpoint once failure counts cross a configured threshold.
+    \item[Contextual Retrieval:] RAG ingestion optimization that prepends an LLM-generated document/section situating summary to each chunk before embedding and BM25 indexing.
+    \item[Corrective RAG (CRAG):] Agentic RAG pattern that grades retrieved chunks for relevance and triggers query rewriting or fallback web search when local evidence is weak.
+    \item[Discount Factor ($\gamma$):] Scalar $\gamma \in [0, 1)$ weighting future rewards relative to immediate rewards in Markov Decision Processes and reinforcement learning.
+    \item[Direct Preference Optimization (DPO):] Offline alignment algorithm optimizing a policy directly on preferred versus dispreferred response pairs without training a separate reward model.
+    \item[Excessive Autonomy / Agency:] Vulnerability arising when an LLM agent is given unneeded write permissions, dangerous tools, or unchecked execution authority.
+    \item[GraphRAG:] Retrieval paradigm combining vector lookup with knowledge-graph entity traversal and hierarchical community summaries for global synthesis questions.
+    \item[Guardrail:] Deterministic or lightweight classifier checkpoint inspecting inputs, retrieved documents, tool parameters, or outputs outside model weights.
+    \item[Hierarchical Navigable Small World (HNSW):] Multi-layer proximity graph index enabling logarithmic-time approximate nearest-neighbor vector search.
+    \item[Human-in-the-Loop (HITL):] Execution design requiring explicit human review and approval before high-risk or irreversible external agent actions commit.
+    \item[Idempotency Key:] Unique client-generated request token ensuring retried tool calls do not execute duplicate writes (such as double charges or duplicate emails).
+    \item[Model Context Protocol (MCP):] Open JSON-RPC 2.0 client--server standard decoupling agent hosts from external tools, data resources, and prompt templates.
+    \item[Nash Equilibrium:] Game-theoretic strategy profile in which no agent can unilaterally improve its payoff given the other agents' chosen strategies.
+    \item[Policy Iteration:] Exact MDP dynamic programming algorithm alternating between policy evaluation and greedy policy improvement until convergence.
+    \item[Pre-Filtering RBAC:] Enforcing role-based access-control filters prior to or inside ANN vector search so unauthorized records never enter top-$K$ results.
+    \item[Reciprocal Rank Fusion (RRF):] Rank-based hybrid retrieval merging formula combining dense and sparse rankings via $\sum_m w_m / (k + r_m(d))$.
+    \item[Reflexion:] Episodic self-correction framework combining external verification signals (unit tests, compilers) with verbal failure memory across retry attempts.
+    \item[Semantic Caching:] Caching prior verified LLM answers keyed by query embedding cosine similarity to reduce repeated inference cost and latency.
+    \item[Stackelberg Equilibrium:] Sequential game equilibrium where a Leader commits to a policy first and Follower agents best-respond rationally.
+    \item[Structured Output:] Constraining LLM output generation to valid JSON matching a typed schema (e.g., Pydantic) before passing arguments to deterministic code.
+    \item[Tree-of-Thought (ToT):] Deliberate reasoning search organizing intermediate thoughts as tree nodes evaluated by heuristics and explored via BFS/DFS/beam search.
+    \item[Value Iteration:] Dynamic programming algorithm computing optimal MDP state values $V^*(s)$ by repeatedly applying the Bellman optimality backup.
+    \item[Blackboard Architecture:] Shared asynchronous state workspace where heterogeneous specialist agents post intermediate findings and react incrementally without centralized point-to-point messaging.
+    \item[Bulkhead Pattern:] Fault-containment technique partitioning thread pools and concurrency semaphores per external tool service so one hanging endpoint cannot starve unrelated tools.
+    \item[CaMeL / Dual-LLM Separation:] Security design isolating a Quarantined Parser that inspects untrusted retrieved data cleanly from a Privileged Planner holding tool execution rights.
+    \item[Causal Attention Masking:] Lower-triangular masking in decoder Transformers preventing token position $i$ from attending to future tokens $j > i$ during autoregressive generation.
+    \item[Checkpointer:] Durable persistence component serializing full agent graph state snapshots at each step boundary to enable crash recovery, human pauses, and time-travel debugging.
+    \item[Cohen's Kappa ($\kappa$):] Chance-corrected inter-annotator agreement statistic $\kappa = (p_o - p_e)/(1 - p_e)$ used to validate an LLM judge against expert human scores.
+    \item[Consistent Heuristic:] Search heuristic satisfying triangle inequality $h(n) \le c(n, a, n') + h(n')$, guaranteeing A* expands every state optimally on first pop.
+    \item[Dead-Letter Queue (DLQ):] Isolating queue holding asynchronous agent jobs that exhaust retry bounds so operators can diagnose errors and replay payloads safely without blocking traffic.
+    \item[FlashAttention:] IO-aware exact attention kernel fusing tiled SRAM tiles cleanly to avoid materializing quadratic $N \times N$ attention matrices in slow GPU HBM memory.
+    \item[Goodhart's Law / Specification Gaming:] Phenomenon where optimizing a rigid measurable proxy causes an agent to exploit loopholes while violating the designer's true goal.
+    \item[KV Cache:] Reusable stored Key and Value projection tensors across prior context tokens enabling constant-work decoding of successive autoregressive tokens.
+    \item[Lamport Logical Clock:] Monotonically incrementing distributed event counter $C_i \leftarrow \max(C_i, C_{\text{msg}}) + 1$ establishing causal happens-before message ordering without global clocks.
+    \item[Little's Law Concurrency Sizing:] Queueing identity $L = \lambda \cdot W$ estimating mean concurrent tool requests from arrival rate $\lambda$ and average tool duration $W$.
+    \item[Low-Rank Adaptation (LoRA):] Parameter-efficient fine-tuning adding compact rank-$r$ trainable matrices $B A$ alongside frozen base weights to reduce GPU VRAM overhead dramatically.
+    \item[Maker--Checker Control:] Dual-control verification pattern separating draft generation/computation (Maker) from independent deterministic policy validation and approval (Checker).
+    \item[OpenTelemetry Span:] Standardized timestamped instrumentation unit logging nested planner steps, RAG latency, token counts, and tool errors under one shared \texttt{trace\_id}.
+    \item[PagedAttention:] Virtual-memory-inspired KV-cache allocator storing non-contiguous attention blocks dynamically to eliminate memory fragmentation across concurrent agent sessions.
+    \item[Parent--Child Indexing:] Hierarchical RAG technique indexing short crisp child snippets for search precision while passing larger surrounding parent chunks to the LLM generator.
+    \item[Position Bias:] Systematic LLM-judge distortion favoring responses appearing in a particular prompt order (typically first), corrected via swapped pairwise checks.
+    \item[Quantisation (Q4\_K\_M / Q8\_0):] Compressing 16-bit neural weights into compact 4-bit or 8-bit integer formats so 8B--14B agents run interactively on commodity departmental GPUs.
+    \item[Rejection Sampling Fine-Tuning (RFT):] Automated post-training curation pipeline sampling multiple model trajectories, filtering via deterministic unit verifiers, and training on clean winners.
+    \item[Rotary Position Embedding (RoPE):] Relative positional encoding rotating Query and Key pairs across frequency planes so attention inner products depend cleanly on relative token distance.
+    \item[Saga Compensating Rollback:] Long-running workflow recovery protocol executing semantic undo operations in reverse step order whenever a downstream multi-tool commit fails fatally.
+    \item[SARSA:] On-policy temporal-difference control algorithm updating $Q(s,a)$ toward the action actually selected by the exploratory policy at the next state.
+    \item[Speculative Decoding:] Inference acceleration pairing a fast tiny draft model proposing $K$ candidate tokens with one parallel target-model verification forward pass.
+    \item[Time-of-Check to Time-of-Use (TOCTOU):] Race-condition hazard where shared resource state mutates between an agent's read check and subsequent unguarded write action.
+    \item[Wait-For Graph (WFG):] Directed dependency graph linking waiting agents to lock-holding agents whose cycles diagnose multi-agent deadlocks prior to commit.
+\end{description}

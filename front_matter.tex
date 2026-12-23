@@ -1,0 +1,268 @@
+% =============================================================================
+% front_matter.tex -- Title Page, Copyright Page, Preface, CO-PO, Lab Setup
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+% Half-Title / About This Book (Preserved & Harmonized)
+% -----------------------------------------------------------------------------
+\thispagestyle{empty}
+\vspace*{1cm}
+{\huge\textbf{About This Book}}
+\vspace{1.2cm}
+
+Artificial Intelligence is no longer just about getting single-turn answers. We are entering an era where computational systems can reason through open-ended problems---planning, deciding, invoking external tools, querying live knowledge bases, and collaborating with humans and fellow agents toward complex goals. This paradigm, known as \textbf{Agentic AI}, represents one of the most consequential shifts in modern computing.
+
+\textit{Agentic AI: Foundations, Architectures, and Applications} was written to make this field rigorous yet genuinely approachable---honest, practical, and structured for a one-semester undergraduate or postgraduate course without assuming a prior PhD. Whether you are a final-year B.Tech or M.Tech student, a software engineer building production agent workflows, or a researcher mapping the safety and governance frontier, this book takes you systematically from classical rational-agent theory and Markov Decision Processes to Large Language Models, Retrieval-Augmented Generation, Model Context Protocol (MCP), multi-agent collaboration, reliability engineering, evaluation, and responsible deployment.
+
+A running example---the \textbf{Campus Assistant Agent}---evolves across the chapters from a simple PEAS specification in Part~I to a RAG-grounded, MCP-enabled, multi-agent, guardrailed, and evaluated production system in Parts~II--IV. Every chapter blends clear intuition, mathematical formulations, pseudocode, tested Python implementations, twelve supplementary laboratory experiments, and ten team capstone briefs.
+
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Title Page
+% -----------------------------------------------------------------------------
+\thispagestyle{empty}
+\vspace*{2.2cm}
+\begin{center}
+    {\fontsize{36}{44}\selectfont\textbf{Agentic AI}}\\[0.7cm]
+    {\LARGE\textbf{Foundations, Architectures, and Applications}}\\[1.0cm]
+    {\large First Edition (Five-Part, Fifteen-Chapter Semester Textbook)}\\[2.2cm]
+
+    {\large\textbf{Dr.\,G.\,JayaSuma$^{1*}$}}\\[0.25cm]
+    {\large\textbf{Kundum Pravallika$^{1}$}}\\[0.25cm]
+    {\large\textbf{Mankala Likhith Kumar$^{1}$}}\\[1.0cm]
+
+    {\small $^{1}$\textit{Jawaharlal Nehru Technological University} [Campus / Department: To be confirmed]}\\[0.2cm]
+    {\small \textit{Visakhapatnam, Andhra Pradesh, India}}\\[0.2cm]
+    {\small $^{*}$Corresponding Author: [Email to be confirmed]}
+\end{center}
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Copyright and Publication Information Page
+% -----------------------------------------------------------------------------
+\thispagestyle{empty}
+\vspace*{0.8cm}
+{\large\textbf{Publication and Copyright Information}}\\[0.4cm]
+\noindent\rule{\textwidth}{0.8pt}
+\vspace{0.3cm}
+
+\begin{small}
+\noindent\textbf{Book Title:} Agentic AI\\
+\textbf{Subtitle:} Foundations, Architectures, and Applications\\
+\textbf{Authors:} Dr.\,G.\,JayaSuma, Kundum Pravallika, Mankala Likhith Kumar\\
+\textbf{Institutional Affiliations:} $^{1}$Jawaharlal Nehru Technological University [Specific Campus, Department(s), and individual affiliations to be confirmed by authors]\\[0.4cm]
+
+\noindent\textbf{Edition:} First Edition (Pre-Publication Review Manuscript)\\
+\textbf{Copyright Owner:} [To be confirmed --- Authors / Publisher per contract]\\
+\textbf{Copyright Notice:} \copyright\ [Year to be confirmed] [Copyright Owner].\\
+\textbf{ISBN:} [To be assigned]\\[0.4cm]
+
+\noindent\textbf{Publisher Name:} [Publisher Name --- To be confirmed]\\
+\textbf{Publisher Address:} [Publisher Street Address, City, PIN/Postal Code, Country --- To be confirmed]\\
+\textbf{Place of Publication:} [City, Country --- To be confirmed]\\
+\textbf{Year of Publication:} [Year --- To be confirmed]\\
+\textbf{Printed by:} [Printing Company Name --- To be confirmed]\\
+\textbf{Printing Location:} [Printing City, Country --- To be confirmed]\\[0.4cm]
+
+\noindent\textbf{All Rights Reserved:} No part of this publication may be reproduced, stored in a retrieval system, or transmitted in any form or by any means---electronic, mechanical, photocopying, recording, or otherwise---without the prior written permission of the copyright owner, except for brief quotations in academic reviews or as permitted under applicable copyright law.\\
+\textbf{Reproduction and Distribution Permissions:} Requests for classroom course-pack licensing, institutional translations, or digital distribution permissions should be directed to [Permissions Contact / Publisher Email --- To be confirmed].\\[0.4cm]
+
+\noindent\textbf{Technical Disclaimer:} Software frameworks, Model Context Protocol (MCP) specifications, APIs, benchmarks, and Python library versions cited in this textbook evolve rapidly. Every effort has been made to verify technical accuracy at the time of manuscript preparation; however, neither the authors nor the publisher assume responsibility for breaking upstream software changes, third-party API pricing or terms, or operational losses resulting from unguarded deployment of autonomous systems. Always test code in isolated sandboxes and enforce human oversight in high-stakes domains.\\[0.3cm]
+
+\noindent\textbf{Cover and Illustration Credits:} Cover design by [Cover Designer / Publisher Production Team --- To be confirmed]. Architectural workflow figures and original textbook illustrations prepared by the authors (Figures~1.1--15.5) and vector TikZ diagrams typeset in \LaTeX.
+\end{small}
+\vspace*{\fill}
+\noindent\rule{\textwidth}{0.5pt}\\
+{\footnotesize \textit{Note: Fields marked ``To be confirmed'' or ``To be assigned'' are intentional pre-publication placeholders awaiting formal publisher contract and ISBN allotment.}}
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Dedication
+% -----------------------------------------------------------------------------
+\thispagestyle{empty}
+\vspace*{2cm}
+\begin{flushright}
+    \textit{\textbf{For Students of Engineering and Computer Science}}
+\end{flushright}
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Table of Contents
+% -----------------------------------------------------------------------------
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Preface
+% -----------------------------------------------------------------------------
+\chapter*{Preface}
+\addcontentsline{toc}{chapter}{Preface}
+
+\begin{quote}
+\textit{``The best way to predict the future is to create it.''} \\
+\hfill --- \textbf{Alan Kay}
+\end{quote}
+\vspace{0.6cm}
+
+\noindent\textbf{Why another book on Artificial Intelligence? Why Agentic AI, and why now?}
+
+Over the past decade, artificial intelligence has moved from narrow pattern recognition to Generative AI systems capable of producing fluent text, code, images, and audio. Yet standard generative models remain fundamentally reactive: they wait for a prompt, generate a single response, and stop. \textbf{Agentic AI} represents the next architectural leap---systems that perceive dynamic environments, reason over multi-step horizons, decompose goals, invoke external tools and APIs, maintain structured memory, learn from feedback, and operate under human governance.
+
+This edition organizes the textbook into \textbf{five main parts and fifteen core chapters} aligned with modern one-semester university syllabi (45 lecture hours plus 12 supplementary laboratory sessions and a semester-long capstone project), fulfilling Outcome-Based Education (OBE) and NEP~2020 principles. Much of the existing literature either focuses exclusively on classical symbolic theory or offers transient framework cookbooks. Here, we bridge both worlds: establishing classical foundations (PEAS, search, MDPs, POMDPs, STRIPS/PDDL) before progressing into LLM-based agents, prompting, RAG, MCP, multi-agent systems, frameworks, reinforcement learning, reliability, evaluation, production engineering, applications, and ethics.
+
+\vspace{0.6cm}
+\noindent\textbf{Dr.\,G.\,JayaSuma}\\
+\textbf{Kundum Pravallika}\\
+\textbf{Mankala Likhith Kumar}\\
+\textit{Authors}
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Preface to the First Edition (Preserved & Updated)
+% -----------------------------------------------------------------------------
+\chapter*{Preface to the First Edition}
+\addcontentsline{toc}{chapter}{Preface to the First Edition}
+
+The primary objective of this book is to provide readers with a practical, mathematically grounded, and accessible understanding of \textbf{Agentic AI}. While assuming only foundational knowledge of Python programming, data structures, and introductory machine learning, the text guides readers through five progressive parts:
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Part~I (Foundations of Agentic AI, Chapters~1--3):} The evolution from symbolic and generative AI to autonomous agents, rational agency, PEAS, task environments, BDI architectures, search, MDPs, POMDPs, and classical planning.
+    \item \textbf{Part~II (LLM-Based Agents, Chapters~4--7):} Large Language Models as the agent brain, prompt engineering, reasoning patterns (CoT, ToT, ReAct, Reflexion), memory hierarchies, Retrieval-Augmented Generation (RAG), tool calling, and the Model Context Protocol (MCP).
+    \item \textbf{Part~III (Multi-Agent Systems, Frameworks and Learning, Chapters~8--10):} Agent communication (FIPA-ACL, A2A), coordination, debate, swarm intelligence, orchestration frameworks (LangChain, LangGraph, LlamaIndex, AutoGen, CrewAI, Semantic Kernel, vendor SDKs, n8n/Langflow), and reinforcement learning for agents (Q-learning, SARSA, PPO, RLHF, DPO, RLVR/GRPO, adaptive learning).
+    \item \textbf{Part~IV (Engineering Reliable Agents, Chapters~11--13):} Execution loops, guardrails, prompt-injection defense, human-in-the-loop design, failure containment, comprehensive evaluation and observability (benchmarks, LLM-as-a-Judge, LangSmith, Langfuse, AgentOps), and production deployment and cost optimization.
+    \item \textbf{Part~V (Applications, Ethics and the Future, Chapters~14--15):} Real-world deployments across healthcare, education, finance, manufacturing, robotics, cybersecurity, science, smart cities, agriculture, and enterprise workflows, followed by AI alignment, governance, Indian and global regulation (DPDP Act, EU AI Act, NIST), human--agent teaming, and future research directions.
+\end{itemize}
+
+\vspace{0.6cm}
+\noindent\textbf{Dr.\,G.\,JayaSuma, Kundum Pravallika, Mankala Likhith Kumar} \\
+\textit{Visakhapatnam, Andhra Pradesh}
+\clearpage
+
+% -----------------------------------------------------------------------------
+% Acknowledgements (Preserved)
+% -----------------------------------------------------------------------------
+\chapter*{Acknowledgements}
+\addcontentsline{toc}{chapter}{Acknowledgements}
+
+The completion of this textbook would not have been possible without the encouragement, editorial feedback, and intellectual support of many individuals. First and foremost, we express our sincere gratitude to our \textbf{parents and families}, whose patience and encouragement sustained us throughout the writing and extensive revision of this manuscript.
+
+We extend heartfelt appreciation to our \textbf{teachers, mentors, and academic reviewers}, as well as to the publisher's editorial team whose detailed syllabus analysis across eleven Indian engineering curricula shaped this five-part, fifteen-chapter edition. We are equally grateful to the global AI and open-source research community whose papers, benchmarks, and tools have made Agentic AI an accessible, vibrant discipline for students and practitioners worldwide.
+\clearpage
+
+% -----------------------------------------------------------------------------
+% How to Use This Book: 15-Week Teaching Plan & Lab Map
+% -----------------------------------------------------------------------------
+\chapter*{How to Use This Book}
+\addcontentsline{toc}{chapter}{How to Use This Book}
+
+This book is structured for a standard 3-credit, 45-hour one-semester course (15 weeks, 3 lecture hours per week) accompanied by 12 supplementary laboratory sessions (Supplementary Material~A) and a semester-long team capstone project (Supplementary Material~B).
+
+\section*{15-Week Teaching Plan and Unit-Wise Guide}
+\begin{table}[htbp]
+\centering
+\small
+\caption{15-Week Semester Teaching Plan, Unit Structure, and Lab Mapping}
+\label{tab:teaching_plan}
+\begin{tabularx}{\textwidth}{p{1.2cm}p{2.0cm}p{4.3cm}Xp{2.3cm}}
+\toprule
+\textbf{Week} & \textbf{Unit / Part} & \textbf{Chapter} & \textbf{Core Topics (3 Hours/Week)} & \textbf{Mapped Lab} \\
+\midrule
+1 & Unit I (Part I) & Ch.~1: Introduction to Agentic AI & AI evolution, GenAI vs.\ Agentic AI, autonomy levels, Indian context & Setup Guide \\
+2 & Unit I (Part I) & Ch.~2: Intelligent Agents & Rationality, PEAS, environments, agent types, subsumption, BDI & Lab~3 (PEAS Sim) \\
+3 & Unit I (Part I) & Ch.~3: Decision-Making, Search and Planning & Utility, BFS/DFS/$A^*$, MDPs, Value/Policy Iter., POMDPs, STRIPS/PDDL & Lab~4 (Gridworld) \\
+4 & Unit II (Part II) & Ch.~4: LLMs as the Agent Brain & Transformer basics, tokens, control loop, LLM limits, Indic/SLMs & Setup / APIs \\
+5 & Unit II (Part II) & Ch.~5: Prompting, Reasoning \& Design Patterns & Zero/few-shot, JSON outputs, CoT, ToT, ReAct, Reflexion, patterns & Lab~1, Lab~2 \\
+6 & Unit II (Part II) & Ch.~6: Memory, Knowledge and RAG & Agent memory, embeddings, HNSW, chunking, hybrid RAG, GraphRAG & Lab~5, Lab~9 \\
+7 & Unit II (Part II) & Ch.~7: Tool Use, MCP and Workflows & Function calling, routing, MCP, sandboxing, Text-to-SQL, workflows & Lab~6 (MCP) \\
+8 & Unit III (Part III) & Ch.~8: Multi-Agent Systems & ACLs, A2A, supervisor--worker, game theory, debate, swarm & Lab~8 (MAS) \\
+9 & Unit III (Part III) & Ch.~9: Agent Frameworks \& Low-Code Tools & LangChain, LangGraph, LlamaIndex, AutoGen, CrewAI, SK, n8n & Lab~7, Lab~10 \\
+10 & Unit III (Part III) & Ch.~10: Learning \& Adaptation & RL basics, Q-learning, SARSA, PPO, RLHF/DPO/GRPO, JitRL & Lab~4 (Part~B) \\
+11 & Unit IV (Part IV) & Ch.~11: Designing Reliable Agents & Execution loops, guardrails, prompt injection, HITL, containment & Lab~11 (Security) \\
+12 & Unit IV (Part IV) & Ch.~12: Evaluating \& Observing Agents & Metrics, SWE-bench/WebArena, LLM judge, tracing (Langfuse) & Lab~12 (Eval) \\
+13 & Unit IV (Part IV) & Ch.~13: Production Agentic Systems & Architecture, scaling, zero-trust IAM, monitoring, cost/latency & Capstone Mid \\
+14 & Unit V (Part V) & Ch.~14: Applications of Agentic AI & Healthcare, education, finance, agri, enterprise workflows & Capstone Prep \\
+15 & Unit V (Part V) & Ch.~15: Ethics, Regulation \& Future & Alignment, DPDP Act, EU AI Act, human--agent teaming, AGI, robotics & Capstone Viva \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Pedagogical Features in Every Chapter}
+Each chapter follows a uniform instructional template:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Chapter Opener:} Bloom-tagged learning objectives mapped to Course Outcomes (\cotag{CO1}--\cotag{CO5}), prerequisites, and motivation.
+    \item \textbf{Structured Callout Boxes:} \emph{Key Concept}, \emph{Common Pitfall}, \emph{Indian Context}, \emph{Pause and Reflect}, and optional \emph{Going Deeper} boxes separating graduate-level theory from core intuition.
+    \item \textbf{Try-It Code, Case Study, and Mini-Project:} Short runnable Python examples, real-world scenarios, and incremental mini-projects building toward the Capstone.
+    \item \textbf{Tiered Exercises (Sets A--E):} University-style assessment questions tagged across Bloom's Taxonomy Levels~1--6 (2-, 5-, 10-, and 15-mark formats).
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+% Course Outcomes and CO-PO-PSO Mapping
+% -----------------------------------------------------------------------------
+\chapter*{Course Outcomes and CO--PO--PSO Mapping}
+\addcontentsline{toc}{chapter}{Course Outcomes and CO--PO--PSO Mapping}
+
+In alignment with Outcome-Based Education (OBE) and India's National Education Policy (NEP~2020), the textbook maps directly to five Course Outcomes (COs), twelve standard Engineering Programme Outcomes (PO1--PO12), and three Programme Specific Outcomes (PSO1--PSO3).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Course Outcomes (COs) for a One-Semester Agentic AI Course}
+\label{tab:course_outcomes}
+\begin{tabularx}{\textwidth}{p{1.3cm}Xp{2.6cm}p{2.2cm}}
+\toprule
+\textbf{CO Code} & \textbf{Course Outcome Statement} & \textbf{Primary Chapters} & \textbf{Target Bloom} \\
+\midrule
+\textbf{CO1} & Explain intelligent agent principles, PEAS specifications, task environments, search, MDPs, POMDPs, and classical planning. & Ch.~1--3 & L1--L3 \\
+\textbf{CO2} & Design LLM-powered agents using structured prompting, reasoning patterns, episodic/semantic memory, RAG, and MCP tool integration. & Ch.~4--7 & L2--L5 \\
+\textbf{CO3} & Construct multi-agent collaborative workflows using modern frameworks, low-code platforms, and reinforcement learning adaptation. & Ch.~8--10 & L3--L6 \\
+\textbf{CO4} & Engineer reliable, secure, observable, and cost-efficient agentic systems with guardrails, human oversight, and evaluation harnesses. & Ch.~11--13 & L3--L6 \\
+\textbf{CO5} & Critically evaluate domain applications, ethical alignment, regulatory compliance (DPDP Act, EU AI Act), and societal impacts. & Ch.~14--15, Capstone & L4--L6 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{CO--PO--PSO Articulation Matrix (Correlation Levels: 1 = Low, 2 = Medium, 3 = High, -- = Not Applicable)}
+\label{tab:co_po_pso}
+\begin{tabularx}{\textwidth}{l*{15}{>{\centering\arraybackslash}X}}
+\toprule
+\textbf{CO} & \textbf{PO1} & \textbf{PO2} & \textbf{PO3} & \textbf{PO4} & \textbf{PO5} & \textbf{PO6} & \textbf{PO7} & \textbf{PO8} & \textbf{PO9} & \textbf{PO10} & \textbf{PO11} & \textbf{PO12} & \textbf{PSO1} & \textbf{PSO2} & \textbf{PSO3} \\
+\midrule
+\textbf{CO1} & 3 & 3 & 2 & 2 & 1 & -- & -- & -- & -- & 1 & -- & 2 & 3 & 2 & 1 \\
+\textbf{CO2} & 3 & 3 & 3 & 2 & 3 & 1 & -- & 1 & 2 & 2 & 1 & 2 & 3 & 3 & 2 \\
+\textbf{CO3} & 2 & 3 & 3 & 3 & 3 & 1 & -- & 1 & 3 & 2 & 2 & 2 & 3 & 3 & 2 \\
+\textbf{CO4} & 2 & 2 & 3 & 3 & 3 & 2 & 1 & 2 & 2 & 2 & 2 & 2 & 3 & 3 & 3 \\
+\textbf{CO5} & 1 & 2 & 2 & 2 & 2 & 3 & 3 & 3 & 3 & 3 & 2 & 3 & 2 & 2 & 3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% -----------------------------------------------------------------------------
+% Lab Setup Guide
+% -----------------------------------------------------------------------------
+\chapter*{Lab Setup Guide}
+\addcontentsline{toc}{chapter}{Lab Setup Guide}
+
+All twelve supplementary laboratory experiments and in-chapter ``Try-It'' scripts are designed to run smoothly on \textbf{Python 3.10+} using either \textbf{Google Colab (free tier)} or a local laptop, with zero mandatory paid API keys.
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Local Model Execution (Zero Cost):} Install Ollama (\texttt{https://ollama.com}) and pull a compact instruction model such as \texttt{llama3.2:3b} or \texttt{qwen2.5:3b} (\texttt{ollama pull qwen2.5:3b}), which runs comfortably on 8~GB RAM or free Colab T4 GPUs via \texttt{transformers}.
+    \item \textbf{Free-Tier Cloud APIs (Optional):} Students may use free-tier API quotas from providers supporting OpenAI-compatible endpoints (e.g., Groq, Google AI Studio / Gemini free tier, or Hugging Face Inference Providers). Always check current provider free-tier terms and rate limits before classroom labs.
+    \item \textbf{Deterministic Mock Mode:} Every Python listing in this book and in \texttt{supplementary\_material/code/} supports a built-in deterministic mock backend so students can test control flow, schemas, MDP math, RAG indexing, guardrails, and evaluation metrics offline without internet access.
+    \item \textbf{Virtual Environment Setup:}
+\begin{lstlisting}[language=bash,caption={Standard Python Environment Setup for Book Labs}]
+python -m venv agentic_env
+# On Linux/macOS: source agentic_env/bin/activate
+# On Windows:     agentic_env\Scripts\activate
+pip install numpy pydantic requests scikit-learn chromadb sentence-transformers
+\end{lstlisting}
+\end{enumerate}
+See \textbf{Appendix~E} for detailed troubleshooting, Colab notebook instructions, and framework version pinning.
+\clearpage

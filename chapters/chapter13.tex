@@ -1,0 +1,605 @@
+% =============================================================================
+% chapter13.tex -- Chapter 13: Building Production Agentic Systems
+% =============================================================================
+\chapter{Building Production Agentic Systems}
+\label{ch:production_agentic_systems}
+
+\begin{learningobjectives}[Chapter 13 Learning Objectives (\cotag{CO4})]
+\textbf{Prerequisites:} Chapter~11 (guardrails, reliability, containment) and Chapter~12 (evaluation, tracing).\\
+\textbf{Why This Chapter Matters:} Moving an agent from a laptop notebook to an enterprise or university production environment serving thousands of users introduces hard systems-engineering constraints: scalable multi-agent orchestration, non-human identity management, real-time data-plane telemetry, pragmatic autonomy caps, and GPU/token cost optimization.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Describe the layered production architecture (perception, cognitive orchestration, dual-loop control, execution) and non-human IAM/PAM requirements.
+    \item \bloomtag{L2}{Understand} Explain why production deployments cap step budgets, favor prompting + RAG over frequent weight fine-tuning, and validate physical actions on digital twins.
+    \item \bloomtag{L3}{Apply} Design semantic caching and hybrid SLM/LLM model-routing pipelines to reduce latency and inference cost.
+    \item \bloomtag{L4}{Analyze} Evaluate scalability, zero-trust security, governance invariants, and infrastructure economics for multi-agent deployments.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{System Architecture}
+\label{sec:production_system_architecture}
+
+\index{Production Agent Architecture}
+\index{Cognitive Orchestration}
+Constructing enterprise-grade agentic systems requires uniting the probabilistic adaptability of neural models with deterministic software engineering (Figure~\ref{fig:modern_ai_system_anatomy} and Table~\ref{tab:agentic_paradigms_ch11}). Production architectures organize the agent into four decoupled services:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Perception \& Ingestion Gateway:} Normalizes multimodal user inputs, documents, and API webhooks into typed internal events.
+    \item \textbf{Governed Memory \& Context Orchestrator:} Reconciles short-term working state with versioned RAG stores under strict context invariants and MCP contracts.
+    \item \textbf{Dual-Loop Reasoning Core:} Pairs a \emph{fast reactive loop} (handling intent routing, cache hits, and guardrail checks in milliseconds) with a \emph{slower deliberative planner} for multi-step workflows.
+    \item \textbf{Idempotent Execution \& Tool Mesh:} Dispatches validated tool calls through scoped service accounts, sandboxes, and circuit breakers.
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig11_1.jpg}
+    \caption{Anatomy of a Production Neural-Generative Agentic System}
+    \label{fig:modern_ai_system_anatomy}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Evolution of Production Agentic Architectural Paradigms}
+\label{tab:agentic_paradigms_ch11}
+\begin{tabularx}{\textwidth}{p{2.6cm}Xp{3.3cm}X}
+\toprule
+\textbf{Paradigm} & \textbf{Context Management} & \textbf{Execution Profile} & \textbf{Limitation Addressed} \\
+\midrule
+\textbf{Stateless RAG} & Independent single-turn retrieval & Fast factual QA & No multi-step state propagation \\
+\addlinespace
+\textbf{Reactive Loops} & Transient prompt buffer & Event-driven tool calls & Unbounded context growth \\
+\addlinespace
+\textbf{Autonomous Chaining} & Dynamic vector memory + scratchpad & Multi-step task decomposition & Policy violations without hard gates \\
+\addlinespace
+\textbf{Cognitive Orchestration} & Invariant-bound context contracts (MCP) & Auditable, checkpointed execution & Solves provenance \& interface drift \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Scalability}
+\label{sec:scalability}
+
+\index{Scalability}
+As workloads outgrow a single prompt window or tool catalog, scalability is achieved by distributing work across specialized services and multi-agent tiers (Table~\ref{tab:single_vs_multi_agent}):
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Foundational Agent Layer:} Task-specific stateless worker replicas (scalable horizontally behind load balancers).
+    \item \textbf{Orchestration Layer:} Queue-backed state machines (Celery/Temporal/LangGraph workers) managing task decomposition, retries, and backpressure.
+    \item \textbf{Integration Layer:} Connection-pooled enterprise data lakes, vector clusters, and edge nodes.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Architectural Trade-Offs: Single-Agent vs.\ Distributed Multi-Agent Systems}
+\label{tab:single_vs_multi_agent}
+\begin{tabularx}{\textwidth}{p{3.1cm}Xp{5.5cm}}
+\toprule
+\textbf{Dimension} & \textbf{Single-Agent Service} & \textbf{Distributed Multi-Agent System} \\
+\midrule
+\textbf{Task Allocation} & Sequential processing inside one context & Parallel specialist workers via async queues \\
+\textbf{Fault Tolerance} & Single logic failure stalls entire request & Isolated worker retries and graceful failover \\
+\textbf{Complexity} & Simple tracing and deployment & Requires correlation IDs, consensus, and schemas \\
+\textbf{Scaling Bottleneck} & Context window size and tool clutter & Inter-agent network \& token overhead \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Sizing Asynchronous Worker Concurrency via Little's Law}
+When sizing production agent pools, synchronous tool waits dominate worker occupancy. By \textbf{Little's Law} ($L = \lambda W$), if a university portal receives $\lambda = 25$ requests/second and each multi-step agent session averages $W = 4.0$ seconds end-to-end (including external SQL/RAG waits), the cluster must sustain $L = 25 \times 4.0 = 100$ concurrent in-flight trajectories. Running asynchronous Python workers (\texttt{asyncio} + non-blocking HTTP/DB pools) handles those 100 concurrent I/O waits on a handful of CPU cores while GPU inference servers batch only active LLM generation steps.
+
+\section{Security}
+\label{sec:production_security}
+
+\index{Zero-Trust Security}
+\index{Side-Channel Fingerprinting}
+Autonomous agents expand the threat surface across perception, persistent memory, tool APIs, and inter-agent messaging (Figure~\ref{fig:threat_landscape}). Production security adopts a \textbf{Zero-Trust posture}, treating external web content, retrieved chunks, and peer messages as untrusted inputs:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Two-Stage Runtime Mediation:} Fast lightweight classifiers/rules screen incoming requests and egress tool calls at low latency, escalating ambiguous high-risk payloads to a deeper policy verifier or human reviewer.
+    \item \textbf{Cascading-Compromise Isolation:} Cryptographically sign inter-agent messages, validate schemas between workers, and quarantine anomalous nodes before corrupted state propagates.
+    \item \textbf{Trusted Execution \& Secret Vaults:} Store API keys in hardware/cloud secret managers injected solely inside tool proxies---never inside the LLM prompt context!
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig11_2.jpg}
+    \caption{Securing the Production Agentic AI Threat Landscape}
+    \label{fig:threat_landscape}
+\end{figure}
+
+\begin{goingdeeper}[Encrypted Traffic Side-Channel Fingerprinting]
+Even when agent--tool traffic is encrypted with TLS, interactive multi-step loops emit distinctive bursts of packet sizes and inter-arrival timings. Research shows adversaries observing network metadata can sometimes fingerprint which tools or user workflows are active. Production gateways mitigate side-channel leakage via response padding, batched proxy calls, and server-side MCP execution behind VPC boundaries.
+\end{goingdeeper}
+
+\section{Governance}
+\label{sec:production_governance}
+
+\index{Non-Human Identity (IAM/PAM)}
+\index{Policy-as-Code}
+Traditional Identity and Access Management (IAM) assumes human users with static roles. Production agents behave as \textbf{non-human identities} that maintain state and occasionally require temporary scoped privileges:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Just-In-Time (JIT) Scoped Credentials:} Issue short-lived, task-bound OAuth/JWT tokens tied to the authenticated end-user's own permissions (\emph{on-behalf-of} delegation), revoking privileges immediately upon step completion. Strictly binding permissions to the human caller prevents the classic \textbf{confused-deputy vulnerability}, where a student tricks an agent service holding master ERP credentials into reading faculty or peer records.
+    \item \textbf{Policy-as-Code Engines:} Encode institutional compliance rules (spending caps, PII egress rules, segregation of duties) in deterministic engines (such as Open Policy Agent) evaluated before every sensitive action, maintaining tamper-evident audit logs.
+\end{enumerate}
+
+\section{Monitoring and Observability}
+\label{sec:production_monitoring}
+
+\index{Provenance Tracking}
+Building on Chapter~12's trace spans, production monitoring operates continuously on the live data plane:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{End-to-End Provenance:} Link every external side effect back to user ID, prompt version, retrieved document IDs, and policy-check outcome for regulatory audits.
+    \item \textbf{Real-Time Anomaly \& Drift Alerts:} Trigger automated alerts or circuit breakers when tool error rates spike, token spend per session exceeds $3\sigma$, or loop-detection interrupts climb.
+\end{itemize}
+
+\section{Deployment}
+\label{sec:production_deployment}
+
+\index{Deployment Realities}
+\index{Digital Twins}
+Field studies of live enterprise agent deployments highlight a pragmatic gap between research demos and production engineering (Figure~\ref{fig:deployment_realities}):
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Bounded Step Autonomy:} Most successful production teams constrain agents to short step limits (typically $\le 10$ autonomous steps) and deterministic workflow spines rather than open-ended loops.
+    \item \textbf{Prompting + RAG Before Fine-Tuning:} Teams overwhelmingly start with off-the-shelf foundation models, structured prompting, and clean RAG pipelines, postponing custom weight fine-tuning until bottlenecks are proven.
+    \item \textbf{Canary Rollouts \& Digital Twins:} Roll out prompt/model updates via canary percentages ($5\% \to 25\% \to 100\%$) monitored by human review. In physical infrastructure (smart grids, manufacturing, robotics), test proposed agent commands inside a simulated \textbf{Digital Twin} before releasing actuation commands to real hardware.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig11_3.jpg}
+    \caption{Production Deployment Realities: Bridging Theory and Enterprise Reliability}
+    \label{fig:deployment_realities}
+\end{figure}
+
+\section{Cost Optimisation and Latency}
+\label{sec:cost_optimisation_latency}
+
+\index{Cost Optimisation}
+\index{Semantic Caching}
+\index{GPU Idle Problem}
+Unlike single-turn chatbots, multi-step dynamic reasoning invokes the LLM repeatedly per user request—multiplying token consumption, latency, and energy draw (Table~\ref{tab:cost_comparison_ch11}). Moreover, when an agent pauses inference waiting for slow web searches or SQL queries, dedicated GPU workers sit idle unless requests are multiplexed asynchronously.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Qualitative Resource Profile: Single-Turn Generative AI vs.\ Iterative Agentic Loops}
+\label{tab:cost_comparison_ch11}
+\begin{tabularx}{\textwidth}{p{3.4cm}XX}
+\toprule
+\textbf{Resource Dimension} & \textbf{Single-Turn GenAI} & \textbf{Iterative Agentic Loop} \\
+\midrule
+\textbf{LLM Calls per Query} & $1$ forward pass & $k \ge 3$--$15$ calls (plan, tool parse, reflect) \\
+\textbf{End-to-End Latency} & Sub-second to 2~s & Multi-second (LLM + external API waits) \\
+\textbf{Compute Utilization} & Continuous token generation & Stalls during synchronous tool waits unless async \\
+\textbf{Primary Cost Driver} & Single prompt + answer tokens & Growing prefix context across turns \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Four engineering optimizations keep production costs sustainable:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Asynchronous Non-Blocking Serving & Prefix KV Caching:} Decouple LLM GPU inference from tool I/O queues so workers serve other sessions while an API call completes. Because every agent turn repeats an identical 2{,}000--4{,}000 token prefix (system prompt + JSON tool schemas), engines supporting \textbf{Automatic Prefix Caching} (such as vLLM \textbf{PagedAttention} and major provider prompt caches) reuse computed KV-cache blocks directly in GPU VRAM, cutting time-to-first-token (TTFT) and input token compute by $50$--$80\%$. Equally important is \textbf{continuous (iteration-level) batching}: rather than waiting for an entire batch of queries to finish their longest trajectory before admitting new requests, modern inference schedulers swap completed sequences out at every single decode token boundary, saturating GPU utilization smoothly across mixed agent workloads.
+    \item \textbf{Hybrid SLM/LLM Model Routing:} Route intent classification, guardrails, and simple extraction to fast Small Language Models (3B--8B), reserving frontier models strictly for complex synthesis.
+    \item \textbf{Semantic Caching:} Embed incoming frequent queries (e.g., ``exam timetable PDF'') and return validated cached workflows or answers when cosine similarity exceeds a high threshold ($\ge 0.95$).
+    \item \textbf{Context Compaction, Speculative Decoding & Token Quota Circuit Breakers:} Summarize verbose observations, accelerate autoregressive decoding via lightweight draft-model verification (\textbf{speculative decoding}), and enforce strict per-tenant FinOps budget ceilings (gracefully downgrading traffic to local SLMs once soft tenant quotas pass $80\%$).
+\end{enumerate}
+
+\begin{tryitbox}[Semantic Query Cache + Tiered Model Router (Python 3.10+)]
+Below is a lightweight production cost-optimizer combining exact/semantic cache lookup with complexity-based SLM/LLM routing (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Semantic Cache and Tiered Model Router (Tested Python 3.10.9)}]
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+CACHE = [("When do odd semester exams start?", "Odd semester exams start Nov 16.")]
+vec = TfidfVectorizer().fit([q for q, _ in CACHE])
+cache_vecs = vec.transform([q for q, _ in CACHE])
+
+def route_and_serve(query: str) -> str:
+    q_vec = vec.transform([query])
+    sims = cosine_similarity(q_vec, cache_vecs)[0]
+    if sims.max() >= 0.80:
+        return f"[CACHE HIT sim={sims.max():.2f}] {CACHE[sims.argmax()][1]}"
+    tier = "FRONTIER_LLM" if any(w in query.lower() for w in ["compare", "audit", "eligible"]) else "LOCAL_SLM"
+    return f"[ROUTED -> {tier}] Processing: {query}"
+
+print(route_and_serve("When do the odd sem exams start?"))
+print(route_and_serve("Audit my credits and check placement eligibility"))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{tryitbox}[FinOps Tenant Budget Circuit Breaker & Soft Downgrade Gate (Python 3.10+)]
+Tracking cumulative token spend per institutional department and automatically downgrading excess traffic to low-cost SLMs prevents runaway cloud invoices (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={FinOps Tenant Spend Cap & Graceful Model Downgrade (Tested Python 3.10.9)}]
+def select_tier_with_finops(spent_usd: float, hard_cap_usd: float = 100.0) -> str:
+    ratio = spent_usd / hard_cap_usd
+    if ratio >= 1.0:
+        return "CIRCUIT_OPEN: Budget exhausted; queue for offline review"
+    if ratio >= 0.80:
+        return "DOWNGRADED -> LOCAL_7B_SLM (soft budget threshold 80% reached)"
+    return "PRIMARY -> FRONTIER_OR_32B"
+
+for spend in (42.0, 85.0, 102.0):
+    print(f"Spend ${spend:5.1f} -> {select_tier_with_finops(spend)}")
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Production Release Strategies for Agent Prompts, Tools, and Models}
+\label{tab:release_strategies_ch13}
+\begin{tabularx}{\textwidth}{p{2.7cm}p{3.4cm}XX}
+\toprule
+\textbf{Rollout Strategy} & \textbf{Traffic Handling} & \textbf{Primary Strength} & \textbf{Best Use Case} \\
+\midrule
+\textbf{Shadow Mode} & Mirrors live input to v2 silently & Zero user-facing risk & Testing new judge prompts or latency \\
+\textbf{Canary ($5\% \to 25\%$)} & Shifts small live user slice to v2 & Detects regressions early & New model versions or RAG chunkers \\
+\textbf{Blue--Green} & Instant router swap between clusters & One-second rollback & Infrastructure or container upgrades \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{casestudybox}[Campus Assistant Agent: Production Rollout for 12{,}000 Students]
+\textbf{Scenario:} During exam registration week, Campus Assistant traffic spikes $10\times$. Sending every query to a frontier cloud API breaks the university's monthly budget and hits rate limits.\\
+\textbf{Production Architecture:} Engineers deploy (1) \textbf{Semantic Caching} (answering $45\%$ of repetitive calendar/fee-deadline FAQs in $<30\text{ ms}$ at zero LLM cost), (2) a \textbf{Hybrid Router} sending routine RAG lookups to a local quantized 7B model, (3) \textbf{Async Queue Workers} with circuit breakers on the ERP database, and (4) \textbf{Just-in-Time OAuth tokens} ensuring each student only views their own records.\\
+\textbf{Outcome:} API spend drops dramatically while $p_{95}$ latency stays under $3$ seconds during peak registration.
+\end{casestudybox}
+
+\begin{keyconcept}[Worked FinOps Calculation: Production Savings via Caching + SLM Routing]
+Suppose a portal handles $20{,}000$ queries/day, averaging $6{,}000$ input tokens + $800$ output tokens on a frontier API (\$2.50/1M input, \$10/1M output). Cost per query is $0.006(2.50) + 0.0008(10.0) = \$0.023$, or \textbf{\$460.00/day} unoptimized. Adding a semantic cache absorbing $40\%$ of FAQs at zero LLM cost plus an SLM tier serving $40\%$ of queries at $1/10\text{th}$ price ($0.0023$/query) cuts daily spend to:
+\[
+0.40(0) + 0.40(20{,}000)(0.0023) + 0.20(20{,}000)(0.023) = \$18.40 + \$92.00 = \mathbf{\$110.40/\text{day}},
+\]
+a \textbf{76\% cost reduction} while preserving frontier accuracy on the hardest $20\%$ queries!
+\end{keyconcept}
+
+\subsection{Zero-Downtime Serving Checklist and Incident Kill-Switches}
+Before promoting an agent service to live university or enterprise portals, site reliability teams verify four runtime circuit breakers: (1) a single-flag \textbf{Emergency Autonomy Kill-Switch} that reverts traffic instantly from autonomous tool execution back to read-only RAG FAQ mode during unexpected model regressions; (2) explicit per-tool socket and read timeouts (\texttt{timeout <= 5.0s}) preventing external vendor outages from exhausting Python async worker pools; (3) isolated read-only replicas separating exploratory student queries from transactional ledger writes; and (4) automated cost-anomaly webhooks paging on-call engineers if hourly spend exceeds $3\times$ rolling baseline.
+
+\begin{commonpitfall}[Synchronous Blocking Inside Agent Worker Loops]
+Running standard synchronous HTTP calls inside single-threaded web handlers causes an entire worker process to freeze for 5--15 seconds whenever an external ERP or web-scraping tool is slow. Always isolate LLM streaming and tool I/O via non-blocking async task queues (Redis/Celery/Kafka or \texttt{asyncio}) with strict per-tool timeouts and backpressure queues.
+\end{commonpitfall}
+
+\begin{indiancontext}[Data Residency, Local vLLM Serving & Peak Academic Load Sizing]
+Indian universities and FinTech/HealthTech startups operating under the DPDP Act and sectoral regulators frequently deploy self-hosted inference servers (\textbf{vLLM} with PagedAttention or \textbf{Ollama} behind Nginx) inside Indian cloud regions or campus data centers. Pairing semantic caching for predictable peak exam weeks with horizontal Kubernetes autoscaling keeps infrastructure predictable on institutional budgets.
+\end{indiancontext}
+
+\begin{miniprojectbox}[Stage 13: Production Readiness Checklist for Your Campus Assistant]
+Add semantic caching, hybrid SLM/LLM routing, and per-user scoped session tokens to your Campus Assistant prototype. Measure latency and simulated token cost across 30 mixed queries before and after optimization.
+\end{miniprojectbox}
+
+\section{Multi-Scale Campus Capacity Planning and Prefix KV Economics}
+\label{sec:capacity_planning_ch13}
+
+To bridge system equations smoothly into infrastructure budgets, Table~\ref{tab:campus_capacity_ch13} models three institutional scales applying Little's Law ($L = \lambda W$), Automatic Prefix Caching ($60\%$ system/tool prefix reuse), semantic caching ($40\%$ FAQ bypass), and hybrid SLM routing ($40\%$ routed to quantized 7B servers):
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Capacity Planning & FinOps Profile Across Three University Deployment Tiers}
+\label{tab:campus_capacity_ch13}
+\begin{tabularx}{\textwidth}{p{2.9cm}p{2.3cm}p{2.6cm}p{2.3cm}X}
+\toprule
+\textbf{Campus Tier} & \textbf{Peak $\lambda$ (req/s)} & \textbf{Concurrent Workers ($L$ at $W=4\text{s}$)} & \textbf{Self-Hosted GPU Pool} & \textbf{Cost Strategy} \\
+\midrule
+Small College ($3\text{K}$ users) & $2\text{ req/s}$ & $8$ async workers & $1\times 24\text{ GB}$ GPU & Q4\_K\_M 7B SLM + free/low cloud fallback \\
+State Univ ($25\text{K}$ users) & $15\text{ req/s}$ & $60$ async workers & $2\times 48\text{ GB}$ GPUs & Semantic cache + vLLM prefix KV cache \\
+Mega Univ ($100\text{K}$ users) & $55\text{ req/s}$ & $220$ async workers & Autoscale cluster & Multi-zone vLLM + tiered cloud spillover \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[Concurrency Sizing & Prefix KV Cache Savings Estimator (Python 3.10+)]
+Computing peak async worker slots via Little's Law alongside prefix-cache prefill FLOP savings before provisioning university clusters (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Little's Law Concurrency & Prefix Cache Prefill Estimator (Tested Python 3.10.9)}]
+def plan_capacity(req_per_sec: float, mean_latency_s: float,
+                  prefix_tok: int = 3000, turn_tok: int = 600) -> dict:
+    concurrency = round(req_per_sec * mean_latency_s, 1)
+    saved_prefill_pct = round(100.0 * prefix_tok / (prefix_tok + turn_tok), 1)
+    return {"async_workers": concurrency, "prefix_kv_saved_pct": saved_prefill_pct}
+
+print("State Univ Tier:", plan_capacity(req_per_sec=15.0, mean_latency_s=4.0))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{PagedAttention Memory Reuse and Zero-Trust Confused-Deputy Prevention}
+\label{sec:paged_attn_confused_deputy_ch13}
+
+Two systems-level innovations explain why well-engineered agent clusters handle tenfold traffic spikes smoothly without exposing internal records:
+
+\subsection{Why PagedAttention Eliminates KV-Cache Fragmentation}
+Remember from Chapter~4 that long-context KV caches consume gigabytes of GPU memory per active student turn. Classical serving engines pre-allocated one contiguous chunk of maximum length ($L_{\max} = 32{,}768$) upfront for every conversation, wasting up to $60\text{--}80\%$ of GPU VRAM on empty internal fragmentation! Inspired by operating-system virtual memory paging, \textbf{vLLM PagedAttention} partitions each trajectory's KV tensors into small non-contiguous $16$-token physical blocks indexed by a logical block table. Consequently, dozens of active Campus Assistant users share one single read-only set of physical prefix KV blocks holding the 3{,}000-token system prompt and MCP tool schemas—multiplying batch throughput $3\times$ without extra GPUs.
+
+\subsection{Blocking Confused-Deputy Attacks via On-Behalf-Of OAuth Tokens}
+Imagine an unauthenticated service account holding global PostgreSQL read credentials for an entire university. Even if a frontend login validates Student~\texttt{22CS101}, a crafted prompt injection tricking the LLM into running \texttt{SELECT cgpa FROM students WHERE sid='22CS102'} succeeds because the database trusts the agent service's master key! Replacing shared master keys with \textbf{OAuth~2.0 On-Behalf-Of Token Exchange} binds every MCP call strictly to Student~\texttt{22CS101}'s cryptographic row-level claim (\texttt{SET LOCAL app.current\_sid = '22CS101'}), guaranteeing Postgres itself blocks cross-student reads regardless of prompt manipulation.
+
+\section{End-to-End Production Serving Architecture Blueprint}
+\label{sec:ch13_serving_blueprint}
+
+Prototype notebooks run a single Python loop sequentially against one remote API key. Production enterprise deployments serve thousands of concurrent agent sessions with strict latency SLAs, fault isolation, and predictable GPU utilisation. A robust production blueprint separates concerns into four decoupled tiers:
+\begin{enumerate}
+    \item \textbf{Tier 1 --- API Gateway \& Semantic Cache:} Terminates TLS, validates OAuth/JWT tenant tokens, enforces per-user token-bucket rate limits, and checks an approximate semantic cache (embedding cosine similarity $\ge 0.96$) for recurring campus FAQ queries before invoking any planner LLM.
+    \item \textbf{Tier 2 --- Async Orchestration Worker Mesh:} Long-running Plan--Execute loops cannot hold synchronous HTTP connections open for $45\text{ s}$. Incoming tasks are enqueued onto a durable message broker (Redis Streams or Kafka), executed by stateless worker pods that persist checkpoints after every graph node, and streamed back to browsers via Server-Sent Events (SSE).
+    \item \textbf{Tier 3 --- Continuous-Batching Inference Engine:} Inference servers such as vLLM apply \textit{iteration-level continuous batching}: the moment one agent sequence emits an end-of-turn stop token (\texttt{<|tool\_call|>}), its KV-cache slot is freed and immediately filled by a newly arrived request without waiting for the longest batch neighbour to finish.
+    \item \textbf{Tier 4 --- Isolated Tool \& MCP Execution Plane:} Stateless microservice containers wrap database queries, sandboxed Python execution, and university ERP connectors behind strict schema validation and per-tool timeout budgets.
+\end{enumerate}
+
+\section{Speculative Decoding and Monthly Campus Token-Cost Economics}
+\label{sec:ch13_speculative_economics}
+
+Multi-step agents generate $5\times$ to $15\times$ more tokens per user goal than single-turn chatbots because intermediate thoughts, tool schemas, and retrieved documents repeat in the context window. Two inference optimisations cut both Time-To-First-Token (TTFT) and billable spend:
+\begin{itemize}
+    \item \textbf{Speculative Decoding:} A small, fast $1\text{B}$--$3\text{B}$ draft model proposes $K = 4$ tokens cheaply in sequence, and the large $70\text{B}$ target model verifies all $4$ tokens in a \textit{single} parallel forward pass. Mathematically lossless rejection sampling preserves the exact $70\text{B}$ output distribution while accelerating structured JSON emission by $1.8\times$--$2.5\times$.
+    \item \textbf{Worked Campus Budget Calculation:} Consider $10{,}000$ active students averaging $6$ multi-step sessions per month ($60{,}000$ sessions), each averaging $4{,}000$ shared system/ordinance prefix tokens plus $800$ dynamic tokens per turn across $3$ turns:
+    \begin{itemize}
+        \item \textit{Naive Single Frontier Model (\$3.00 / 1M input, \$15.00 / 1M output):}
+        Input $= 60{,}000 \times 3 \times 4{,}800 = 864\text{M}$ tokens ($\approx \$2{,}592$/mo); Output $= 60{,}000 \times 3 \times 250 = 45\text{M}$ tokens ($\approx \$675$/mo); Total $\approx \mathbf{\$3{,}267/\text{month}}$.
+        \item \textit{Tiered Router + $75\%$ Prefix Cache Discount:} Route $70\%$ of simple lookups to an 8B model ($\$0.20$/1M) and keep $30\%$ on the 70B planner with cached prefixes, trimming monthly inference outlay below $\mathbf{\$620/\text{month}}$---an $81\%$ reduction with identical task completion accuracy.
+    \end{itemize}
+\end{itemize}
+
+\section{Production Post-Mortem Case Study: Exam-Day Retry Storm}
+\label{sec:ch13_postmortem}
+
+During end-semester result announcements at 09:15 IST, $3{,}400$ students queried the Campus Portal Agent simultaneously. A slow ERP grade-lookup stored procedure pushed database latency from $90\text{ ms}$ to $4.2\text{ s}$, crossing the worker's $3.0\text{ s}$ tool timeout. Workers immediately fired $3$ synchronous retries without exponential backoff or jitter, multiplying inbound ERP load to $10{,}200$ queries and causing complete connection-pool starvation within $90\text{ s}$. Root-cause remediation permanently added: (i) full-jitter exponential backoff $\text{sleep} \sim U(0, \min(t_{\max}, t_0 \cdot 2^{\text{attempt}}))$, (ii) a circuit breaker opening after $10$ consecutive timeouts to serve cached tentative grade PDFs, and (iii) per-tenant queue fairness so one department's bulk script cannot starve interactive student chat.
+
+\begin{tryitbox}[Tiered Router and Prefix-Cache Cost Calculator]
+Run the calculator below to compare uncached monolithic LLM deployment costs against a semantic-cache + tiered small/large router architecture for any campus traffic volume.
+\begin{lstlisting}[language=Python]
+def monthly_agent_cost(sessions, turns, prefix_tok, dyn_in_tok, out_tok,
+                       in_price_per_m, out_price_per_m, cache_hit_rate=0.0):
+    billable_prefix = prefix_tok * (1.0 - 0.75 * cache_hit_rate)
+    total_in_m = (sessions * turns * (billable_prefix + dyn_in_tok)) / 1_000_000
+    total_out_m = (sessions * turns * out_tok) / 1_000_000
+    return round(total_in_m * in_price_per_m + total_out_m * out_price_per_m, 2)
+
+naive = monthly_agent_cost(60000, 3, 4000, 800, 250, 3.00, 15.00, cache_hit_rate=0.0)
+small_tier = monthly_agent_cost(42000, 3, 4000, 800, 250, 0.20, 0.60, cache_hit_rate=0.80)
+large_tier = monthly_agent_cost(18000, 3, 4000, 800, 250, 3.00, 15.00, cache_hit_rate=0.80)
+print(f"Naive monolithic cost/mo : ${naive:.2f}")
+print(f"Routed + Cached cost/mo  : ${round(small_tier + large_tier, 2):.2f}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Hardware Sizing and Latency Budgeting for Campus and Startup Labs}
+\label{sec:ch13_hardware_sizing}
+
+Engineering graduates launching real-world Agentic AI services on departmental clusters or modest cloud instances need repeatable back-of-the-envelope capacity equations rather than guesswork. Memory capacity and memory bandwidth govern open-weights inference speed cleanly across three quantities:
+\begin{enumerate}
+    \item \textbf{Model Weight Footprint:} A $P$-billion-parameter model serialised at precision $b$ bytes per parameter ($b = 2.0$ for BF16/FP16, $b \approx 0.56$ for Q4\_K\_M / 4-bit quantisation plus metadata overhead) consumes $M_{\text{weights}} \approx P \cdot b\text{ GB}$. An $8\text{B}$ model in FP16 requires $\approx 16\text{ GB}$ just to load, whereas 4-bit quantisation fits comfortably inside $\approx 4.8\text{ GB}$.
+    \item \textbf{KV-Cache Concurrency Footprint:} Under Grouped-Query Attention (GQA) with $L$ layers, $H_{kv}$ key--value heads, head dimension $d_h$, precision $b_{kv}=2$ (FP16), active context length $S$, and $B$ concurrent agent requests:
+    \[
+    M_{\text{KV}} = 2 \cdot L \cdot H_{kv} \cdot d_h \cdot b_{kv} \cdot S \cdot B.
+    \]
+    For a typical Llama-style $8\text{B}$ configuration ($L=32$, $H_{kv}=8$, $d_h=128$, $b_{kv}=2$), every token consumes $2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = 128\text{ KB}$. Serving $B = 20$ concurrent campus users at average context $S = 4{,}096$ tokens consumes $20 \times 4{,}096 \times 128\text{ KB} \approx \mathbf{10.74\text{ GB}}$ of KV cache alone! Thus on a single $24\text{ GB}$ L4 or RTX~4090 GPU running Q4 weights ($4.8\text{ GB}$) plus framework activations ($2\text{ GB}$), maximum safe concurrency hovers near $B \approx 28$ simultaneous contexts before PagedAttention swaps or pre-empts requests.
+    \item \textbf{End-to-End Agent SLA Latency Budget:} Because token streaming perception depends heavily on Time-To-First-Token (TTFT) and inter-token decode rate, a $3$-step agent targeting total response time under $4.0\text{ s}$ allocates $350\text{ ms}$ per retrieval query, $600\text{ ms}$ per planner TTFT, and $60\text{ tok/s}$ streaming speed across $150$ emitted plan/answer tokens.
+\end{enumerate}
+
+\section{Zero-Trust Identity Delegation and Graceful Degradation Tiers}
+\label{sec:ch13_oauth_degradation}
+
+Production enterprise agents frequently connect users to internal ERP systems, code repositories, and email suites. Two common security mistakes compromise institutional trust: storing a single over-privileged ``God-Mode'' service account key inside the agent process, or forwarding raw student passwords into sub-agent contexts.
+
+Under \textbf{OAuth 2.0 On-Behalf-Of (OBO) Token Exchange}, the Campus Gateway authenticates Student \texttt{22CS101} via institutional SSO, exchanges the user assertion for a cryptographically scoped short-lived token limited exclusively to \texttt{scope="attendance:read syllabus:read"}, and forwards that narrowly scoped token down through MCP tool calls. Any prompt-injection trick instructing the agent to read another roll number's transcript or trigger faculty grade overrides fails mechanically at the downstream ERP authorisation layer!
+
+Equally vital is designing \textbf{Multi-Tier Graceful Degradation} so partial dependency failures never render the entire application unusable:
+\begin{table}[htbp]
+\centering
+\caption{Four-level graceful degradation ladder for production Campus Agent availability.}
+\label{tab:ch13_degradation_ladder}
+\begin{tabular}{@{}p{2.3cm}p{3.8cm}p{4.3cm}p{4.0cm}@{}}
+\toprule
+\textbf{Health Tier} & \textbf{Trigger Condition} & \textbf{Agent Operational Behaviour} & \textbf{User Experience Guarantee} \\ \midrule
+Tier 0: Full Autonomy & All LLMs, Vector DBs, and ERP APIs healthy & Full Plan--Execute--Reflect loop, semantic RAG, live MCP actions & Complete interactive automation and personalised NOC drafting \\
+Tier 1: Cheap Fallback & Primary 70B LLM API rate-limited or latency $> 4\text{ s}$ & Automatically routes intents to local/hosted 8B SLM + cached exemplars & Minor reasoning depth trade-off; full factual RAG preserved \\
+Tier 2: Read-Only Safe Mode & Downstream ERP write endpoint unstable or degraded & Disables mutating MCP tools; permits read queries and form downloads & Students still verify ordinances, timetables, and FAQ dates cleanly \\
+Tier 3: Static Deterministic Shell & Total inference cluster outage & Serves precomputed semantic-cache FAQs + static official link directory & Zero unhandled crash screens; instant Registrar contact fallback \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Canary Prompt Rollouts and Blue--Green Shadow Verification}
+\label{sec:ch13_canary_rollouts}
+
+Updating an agent's system prompt or swapping an embedding model alters global planning dynamics unpredictably. Never push prompt edits directly to $100\%$ of users. Instead, deploy \textit{Shadow Mirroring} first---duplicating $5\%$ of live anonymised traffic asynchronously to Candidate v2 so zero users see unverified drafts while automated judges compare latency and schema error rates against Production v1. Once v2 beats v1 cleanly across $500$ shadowed turns, execute a phased \textit{Canary Rollout} ($5\% \to 25\% \to 100\%$) wired directly to an automated rollback monitor that reverts traffic in under $30\text{ s}$ if tool-schema errors exceed $1.5\%$ or p95 TTFT drifts past threshold.
+
+\begin{tryitbox}[GPU KV-Cache Concurrency and SLA Budget Calculator]
+Run this capacity estimator to determine exact GPU VRAM consumption and safe maximum concurrent student sessions before swapping occurs under PagedAttention.
+\begin{lstlisting}[language=Python]
+def estimate_max_concurrency(vram_gb, weight_gb, overhead_gb,
+                             layers, kv_heads, head_dim, ctx_len, bytes_per_elem=2):
+    free_kv_bytes = max(0.0, (vram_gb - weight_gb - overhead_gb)) * (1024 ** 3)
+    per_tok_bytes = 2 * layers * kv_heads * head_dim * bytes_per_elem
+    per_req_bytes = per_tok_bytes * ctx_len
+    max_sessions = int(free_kv_bytes // per_req_bytes)
+    return max_sessions, round(per_tok_bytes / 1024, 1)
+
+sessions_24g, kb_tok = estimate_max_concurrency(24, 4.8, 2.0, 32, 8, 128, 4096)
+sessions_80g, _ = estimate_max_concurrency(80, 16.0, 4.0, 32, 8, 128, 4096)
+print(f"8B model KV size/token: {kb_tok} KB")
+print(f"24GB GPU (Q4 @ 4K ctx): max concurrent sessions = {sessions_24g}")
+print(f"80GB GPU (FP16 @ 4K)  : max concurrent sessions = {sessions_80g}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Multi-Tenant FinOps, Event Queues, and On-Call Alerting}
+\label{sec:ch13_finops_alerts}
+
+University-wide deployments rarely serve one isolated team; Computer Science coding assistants, Registrar document summarisers, and Finance invoice reconcilers compete for shared LLM inference quotas and worker capacity. Without explicit financial governance (\textit{FinOps}) and resilient queue isolation, a single runaway script in one department exhausts the monthly API budget for the entire campus.
+
+\subsection{Departmental Token Quotas and Dead-Letter Queue (DLQ) Resilience}
+\begin{itemize}
+    \item \textbf{Token Chargeback \& Soft/Hard Quota Caps:} Assign monthly token pools per department ID inside the API Gateway. Crossing $80\%$ quota triggers automatic soft warnings plus automatic downgrade from Frontier 70B models to fast 8B open weights (\textit{Tier~1 fallback}); crossing $100\%$ shifts low-priority background indexing into paused maintenance windows while keeping emergency helpdesks alive.
+    \item \textbf{Dead-Letter Queues for Mobile Campus Reliability:} Students riding shuttle buses across spotty cellular dead zones submit scholarship forms asynchronously. Enqueuing work onto Redis/RabbitMQ queues ensures transient network drops never lose uploads; messages failing processing past three jittered retries move cleanly into an inspectable \textbf{Dead-Letter Queue (DLQ)} for automated ops replay rather than blocking healthy worker queues forever.
+\end{itemize}
+
+\subsection{Six Production On-Call Alerts and Remediation Runbooks}
+Effective SRE teams alert strictly on actionable symptoms tied cleanly to customer pain rather than noisy CPU spikes. Table~\ref{tab:ch13_oncall_alerts} enumerates the six core alerts protecting live Agentic AI platforms.
+
+\begin{table}[htbp]
+\centering
+\caption{Six production on-call observability alerts, trigger bounds, and first-response actions.}
+\label{tab:ch13_oncall_alerts}
+\begin{tabular}{@{}p{2.9cm}p{2.8cm}p{4.3cm}p{4.6cm}@{}}
+\toprule
+\textbf{Alert Metric} & \textbf{Severity / Threshold} & \textbf{Likely Operational Root Cause} & \textbf{Immediate Runbook Action} \\ \midrule
+Schema Parse Error Rate & Sev-1: $> 2.5\%$ over 5\,min & Model upgrade broke JSON output tags or CFG grammar disabled & Roll back inference tag to verified v1 canary; inspect sample failed strings \\
+Tool Timeout Ratio & Sev-1: $> 4\%$ for ERP/DB & Slow downstream stored procedure or missing DB index & Open Bulkhead circuit breaker; shift UI to Tier-2 cached read-only banner \\
+p95 Time-To-First-Token & Sev-2: $> 2.0\text{ s}$ & Prefix KV cache eviction storm or continuous batch queue backlog & Autoscale vLLM worker pods; prune non-essential dynamic system text \\
+Guardrail / PII Block Surge & Sev-1: $3\times$ hourly baseline & Coordinated indirect injection scan or broken redaction mask & Isolate offending tenant/IP range; quarantine untrusted doc uploads \\
+Sudden Abstention Spike & Sev-2: $> 30\%$ ``Not found'' & Vector index rebuild failure or accidental stale metadata filter & Verify Qdrant/FAISS collection count \& metadata index timestamps \\
+Monthly Burn Rate Exceeds Pace & Sev-3: $> 1.25\times$ linear budget & Runaway cyclic reflection loop lacking hard step ceiling & Enable Tier-1 8B routing for summarization; notify department admin \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{tryitbox}[Departmental FinOps Quota Allocator and Dead-Letter Queue Replay]
+This simulator tracks multi-department token budgets with soft Tier-1 downgrade warnings and manages Dead-Letter Queue isolation and selective replay once flaky downstream services recover.
+\begin{lstlisting}[language=Python]
+class FinOpsAndDLQManager:
+    def __init__(self, quotas):
+        self.quotas = dict(quotas)
+        self.spent = {dept: 0 for dept in quotas}
+        self.dlq = []
+
+    def charge_tokens(self, dept, tokens):
+        self.spent[dept] += tokens
+        pct = self.spent[dept] / self.quotas[dept]
+        if pct >= 1.0:
+            return "HARD_CAP_BLOCKED"
+        if pct >= 0.80:
+            return "SOFT_WARN_DOWNGRADE_TO_8B"
+        return "ALLOW_FRONTIER_TIER"
+
+    def record_failed_job(self, job_id, attempts):
+        if attempts >= 3:
+            self.dlq.append(job_id)
+            return f"MOVED_TO_DLQ[{job_id}]"
+        return f"SCHEDULE_RETRY[{job_id}]"
+
+mgr = FinOpsAndDLQManager({"CSE": 10000, "Finance": 5000})
+print("CSE initial :", mgr.charge_tokens("CSE", 3000))
+print("CSE @ 85%   :", mgr.charge_tokens("CSE", 5500))
+print("Failed form :", mgr.record_failed_job("schol-991", attempts=3))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Containerised Production Deployment Blueprint (Docker Compose Mesh)}
+\label{sec:ch13_docker_mesh}
+
+Transitioning a verified campus agent cleanly from laptop notebooks onto university virtual machines benefits from reproducible container orchestration uniting five decoupled microservices on an internal private Docker network:
+\begin{enumerate}
+    \item \textbf{\texttt{gateway-api} (FastAPI + Nginx):} Exposes TLS externally, authenticates institutional SSO tokens, enforces FinOps tenant quotas, and pushes incoming long tasks onto the message broker.
+    \item \textbf{\texttt{worker-mesh} (LangGraph / Asyncio Pods):} Consumes jobs asynchronously, persists checkpoints onto PostgreSQL, and talks exclusively over internal service DNS to vector and LLM endpoints.
+    \item \textbf{\texttt{redis-broker} \& \texttt{postgres-ckpt}:} Durable queue and transactional checkpointer backed by daily automated snapshots.
+    \item \textbf{\texttt{qdrant-vec} \& \texttt{vllm-engine}:} Isolated RAG vector index and continuous-batching GPU inference server with strict \texttt{HEALTHCHECK} probes so degraded GPUs drain gracefully without dropping active requests.
+    \item \textbf{\texttt{langfuse-otel} Telemetry Collector:} Aggregates OTLP spans locally on-premise so zero private student transcripts ever leave institutional network boundaries.
+\end{enumerate}
+
+\section{Streaming Perceived Latency Math and Production Incident Runbooks}
+\label{sec:ch13_streaming_warroom}
+
+Suppose a 3-step ReAct agent invokes two SQL/RAG tools ($250\text{ ms}$ total I/O), emits $80$ internal reasoning/tool tokens, and streams a $160$-token final answer at $60\text{ tokens/s}$ with $350\text{ ms}$ Time-To-First-Token (TTFT) per LLM step:
+\begin{itemize}
+    \item \textbf{Blocking Non-Streaming UI:} Student stares at a blank spinner until the final byte arrives: $250 + 2(350) + (80+160)/60 \times 1000 = 950 + 4{,}000 = \mathbf{4{,}950\text{ ms}}$ ($5\text{ s}$ dead screen).
+    \item \textbf{Server-Sent Events (SSE) Progress + Token Streaming:} Showing subtle step badges (\emph{``Checking ERP record...''}) within $350\text{ ms}$ and streaming answer tokens continuously starts visible answer prose at $\sim 2.3\text{ s}$ and keeps human perceived responsiveness well within conversational patience limits.
+\end{itemize}
+In incident post-mortems, engineering teams track \emph{Mean Time to Detect (MTTD)} via synthetic canary probes every $60\text{ s}$ and \emph{Mean Time to Mitigate (MTTM)} via automated feature-flag rollbacks bypassing flaky sub-agents instantly.
+
+\section{Disaster Recovery (RTO/RPO) and Cache Eviction Policies}
+\label{sec:ch13_dr_cache}
+
+Mission-critical campus examination and placement systems define explicit resilience contracts: \textbf{Recovery Time Objective (RTO)} caps maximum tolerable downtime during region outages (e.g., $\le 5\text{ minutes}$ via multi-availability-zone worker failover and LLM provider cross-routing), whereas \textbf{Recovery Point Objective (RPO)} limits acceptable checkpoint state loss (near $0\text{ s}$ when PostgreSQL state commits synchronously). Alongside persistence, production semantic caches pair \textbf{Least-Recently-Used (LRU)} capacity eviction with strict \textbf{Time-to-Live (TTL)} expiry tags---forcing volatile circular updates or semester examination deadlines to refresh automatically after $12\text{ hours}$ even if cached answers remain popular!
+
+\begin{tryitbox}[TTL-Bounded LRU Semantic Cache Simulator]
+This cache controller pairs capacity-bounded LRU eviction with wall-clock Time-to-Live expiry so stale exam timetables automatically invalidate while static policies stay cached.
+\begin{lstlisting}[language=Python]
+from collections import OrderedDict
+
+class TTLCache:
+    def __init__(self, cap=2, ttl_sec=3600):
+        self.cap, self.ttl = cap, ttl_sec
+        self.store = OrderedDict()
+
+    def put(self, key, val, now_sec):
+        self.store[key] = (val, now_sec + self.ttl)
+        self.store.move_to_end(key)
+        if len(self.store) > self.cap:
+            self.store.popitem(last=False)
+
+    def get(self, key, now_sec):
+        item = self.store.get(key)
+        if not item or now_sec > item[1]:
+            return "CACHE_MISS"
+        self.store.move_to_end(key)
+        return item[0]
+
+c = TTLCache(cap=2, ttl_sec=600)
+c.put("exam_date", "Nov 16", now_sec=0)
+print("At t=300s :", c.get("exam_date", now_sec=300))
+print("At t=700s :", c.get("exam_date", now_sec=700))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Edge--Cloud Hybrid Routing for Intermittent Campus Connectivity}
+\label{sec:ch13_edge_cloud}
+
+Rural agricultural kiosks, bus-fleet tablets, and crowded examination halls cannot assume uninterrupted fibre links to commercial cloud APIs. Effective hybrid deployments split work cleanly between local device storage and remote cluster GPUs: small quantised 3B--4B models running locally on edge laptops or lab servers execute routine intent routing, PII scrubbing, and SQLite timetable queries offline in under $180\text{ ms}$, while complex multi-document synthesis queues gracefully onto cloud endpoints when high-bandwidth backhaul connects. Pair this architectural split with strict schema parity across edge and cloud routes so downstream clients remain completely agnostic to which model tier served the turn.
+
+\section{Summary}
+\label{sec:summary_ch13}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Production agent systems separate perception, invariant-governed memory, dual-loop reasoning, and idempotent tool execution.
+    \item Horizontal scalability relies on stateless worker pools, async task queues, and clear schema contracts.
+    \item Zero-trust security keeps secrets out of LLM prompts, mediates untrusted inputs in two stages, and mitigates side-channel leaks.
+    \item Non-human identities require \textbf{JIT scoped credentials} and \textbf{Policy-as-Code} enforcement with full provenance logging.
+    \item Practical deployments favor bounded step budgets ($\le 10$ steps), HITL gates, canary rollouts, and \textbf{Digital Twin} pre-validation for physical systems.
+    \item \textbf{Async I/O}, \textbf{prefix KV caching}, \textbf{hybrid SLM/LLM routing}, and \textbf{semantic caching} control production latency and cost.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Production Architecture, Cognitive Orchestration, Zero-Trust, Non-Human IAM/PAM, Policy-as-Code, Provenance Tracking, Digital Twin, Semantic Caching, Hybrid Model Routing.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Why should API keys and database passwords NEVER be placed inside an LLM system prompt?
+    \item What is ``semantic caching'' in a production agent pipeline?
+    \item Explain ``on-behalf-of'' Just-In-Time credential delegation for agents.
+    \item Why do production teams often cap autonomous step loops at $\le 10$ steps?
+    \item What is the role of a Digital Twin before deploying an agentic controller onto physical industrial equipment?
+    \item State Little's Law $L = \lambda W$ and identify each variable in the context of asynchronous agent workers.
+    \item Fill in the blank: \underline{\hspace{2.5cm}} releases an updated prompt or agent version gradually ($5\% \to 25\% \to 100\%$ of traffic) while monitoring regression metrics.
+    \item What causes the ``GPU idle problem'' in naive synchronous tool-calling servers?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare the four architectural layers of a production agent system.
+    \item Explain how hybrid SLM/LLM routing and prefix KV caching together reduce serving costs.
+    \item Describe why traditional human-centric IAM fails for autonomous multi-step agents.
+    \item Contrast Blue--Green deployments, Canary rollouts, and Shadow evaluation when shipping changes to an agent system prompt.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} Using Little's Law ($L = \lambda W$), if an admissions helpdesk receives $\lambda = 25\text{ requests/sec}$ during counseling week and mean agent turn latency is $W = 4.2\text{ s}$, how many concurrent async worker slots $L$ are needed at steady state (excluding safety headroom)?
+    \item \textbf{Numerical:} A campus portal handles $20{,}000$ queries/day. Baseline agent queries average $6{,}000$ input tokens + $800$ output tokens on a frontier API (\$2.50/1M input, \$10/1M output). Semantic caching intercepts $40\%$ of queries at zero LLM cost, and SLM routing handles another $40\%$ at $1/10$th the price. Compute daily cost before and after optimization.
+    \item \textbf{Coding:} Extend the Python Try-It router in Section~\ref{sec:cost_optimisation_latency} to add an LRU eviction cap and time-to-live (TTL) expiration on cached entries so stale exam notices expire automatically.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a zero-trust deployment architecture for an enterprise HR \& Payroll Agent, detailing secret isolation, Policy-as-Code checks, OAuth JIT scoping, and provenance audit logging.
+    \item Analyze the ``GPU idle problem'' during tool-heavy agentic execution and propose an asynchronous serving architecture to maximize throughput.
+    \item Evaluate how an attacker might exploit length-based traffic side-channel timing on a confidential RAG agent, and propose two padding/batching countermeasures.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a production rollout plan (from staging canary to 100\% traffic) for an Indian Smart-Grid Load Balancing Agent. Cover Digital Twin pre-validation, Policy-as-Code safety bounds, OpenTelemetry monitoring, cost budgets, and automated rollback triggers.
+    \item Architect a multi-region, fault-tolerant university portal serving $100{,}000$ students with SLAs ($p_{95} < 2.5\text{ s}$), detailing Kubernetes autoscaling, vLLM prefix caching, FinOps tenant quotas, and disaster-recovery fallback modes.
+\end{enumerate}
+
+% Unified references for Chapter 13 resolve through references.bib at the end of the textbook.

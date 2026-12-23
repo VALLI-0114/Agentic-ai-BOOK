@@ -1,0 +1,36 @@
+% =============================================================================
+% labs/labs_manual.tex -- Hands-On Laboratory Manual (Experiments 1 to 12)
+% =============================================================================
+\chapter*{Hands-On Laboratory Manual}
+\addcontentsline{toc}{chapter}{Hands-On Laboratory Manual}
+\label{sup:labs_overview}
+
+This laboratory manual provides twelve structured, semester-aligned experiments covering foundational agent simulations, prompting, RAG, MCP tool servers, LangGraph, LlamaIndex, multi-agent systems, low-code workflows, adversarial security, and evaluation/tracing. All Python scripts are also provided in \texttt{supplementary\_material/code/} and support both local/free-tier LLMs (Ollama / Hugging Face / free API tiers) and a built-in deterministic offline mode so every experiment can be verified without paid API keys.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Master Laboratory Index and Chapter Mapping}
+\label{tab:lab_master_index}
+\begin{tabularx}{\textwidth}{p{1.2cm}Xp{2.1cm}p{3.2cm}}
+\toprule
+\textbf{Lab} & \textbf{Experiment Title} & \textbf{Chapters} & \textbf{Core Software Stack} \\
+\midrule
+Lab~1 & Implement a ReAct Agent from Scratch & Ch.~5 & Python 3.10+, \texttt{re}, \texttt{pydantic} \\
+Lab~2 & Compare Zero-Shot, Few-Shot, CoT \& Self-Consistency & Ch.~5 & Python, Ollama / API / Mock \\
+Lab~3 & PEAS Simulation: Reflex vs.\ Model-Based Agents & Ch.~2 & Python 3.10+, \texttt{dataclasses} \\
+Lab~4 & Gridworld MDP with Value Iteration \& Q-Learning & Ch.~3, 10 & Python 3.10+, \texttt{numpy} \\
+Lab~5 & Build a RAG Chatbot vs.\ No-RAG Baseline & Ch.~6 & \texttt{scikit-learn} / \texttt{chromadb} \\
+Lab~6 & Function Calling and MCP Integration & Ch.~7 & Python JSON-RPC / \texttt{mcp} SDK \\
+Lab~7 & Plan--Execute--Reflect Workflow Using LangGraph & Ch.~9, 11 & \texttt{langgraph}, TypedDict \\
+Lab~8 & Multi-Agent Debate / Supervisor--Worker System & Ch.~8, 9 & Python / CrewAI / AutoGen \\
+Lab~9 & Agentic RAG Using LlamaIndex & Ch.~6, 9 & \texttt{llama-index} Workflows \\
+Lab~10 & No-Code Agentic Workflow Using n8n / Langflow & Ch.~9 & n8n or Langflow (Docker/Cloud) \\
+Lab~11 & Prompt-Injection Attacks and Defences & Ch.~11 & Python policy gates \& sanitizer \\
+Lab~12 & Agent Evaluation with LLM Judge and Tracing & Ch.~12 & Python harness, Rogan--Gladen, Langfuse \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\input{labs/labs_part1}
+\input{labs/labs_part2}

@@ -1,0 +1,612 @@
+% =============================================================================
+% chapter04.tex -- Chapter 4: Large Language Models as the Agent Brain
+% =============================================================================
+\chapter{Large Language Models as the Agent Brain}
+\label{ch:llm_agent_brain}
+
+\begin{learningobjectives}[Chapter 4 Learning Objectives (\cotag{CO2})]
+\textbf{Prerequisites:} Part~I (Chapters~1--3: rational agents, PEAS, POMDPs, planning) and basic familiarity with neural networks.\\
+\textbf{Why This Chapter Matters:} Modern AI agents use Large Language Models (LLMs) as their central reasoning engine. Understanding how Transformers process tokens, why context windows and attention scale quadratically, where LLMs fail, and how to select between frontier, open-weight, small, and Indic models is essential for engineering reliable agents.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Explain the role of tokenization, embeddings, context windows, and scaled dot-product self-attention in Transformer LLMs.
+    \item \bloomtag{L2}{Understand} Describe how an LLM acts as the executive ``Agent Brain'' inside a perception--memory--planning--tool control loop.
+    \item \bloomtag{L3}{Apply} Manage token budgets across system instructions, conversation history, retrieved context, and tool outputs in Python.
+    \item \bloomtag{L4}{Analyze} Diagnose LLM failure modes (hallucination, context rot, reasoning decay) and decide when to pair LLMs with symbolic solvers or small/Indic models.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Introduction to Large Language Models}
+\label{sec:intro_llms}
+
+\index{Large Language Models (LLMs)}
+The paradigm of artificial intelligence has fundamentally shifted from static, single-turn query processors to autonomous, multi-step reasoning engines. Large Language Models (LLMs) serve as the cognitive core of these advanced systems, enabling them to understand, generate, and interact with natural language and structured schemas at unprecedented scale (Figure~\ref{fig:intro_llms}). The term ``large'' denotes both the billions of parameters encapsulated within deep neural networks and the massive multi-domain corpora utilized during pre-training and instruction tuning.
+
+Earlier sequence architectures---such as Recurrent Neural Networks (RNNs) and Long Short-Term Memory (LSTM) networks---processed tokens strictly one step at a time, creating sequential training bottlenecks and struggling with long-range dependencies due to vanishing gradients. The introduction of the Transformer architecture in 2017 \cite{vaswani2017attention} replaced sequential recurrence with parallelizable self-attention, enabling encoder-only models (such as BERT), encoder--decoder models (such as T5), and decoder-only autoregressive generators (such as the GPT, Llama, Qwen, Claude, and Gemini families).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_0.jpg}
+    \caption{Introduction to Large Language Models}
+    \label{fig:intro_llms}
+\end{figure}
+
+As models scaled in parameter count, data diversity, and post-training alignment, they exhibited strong capabilities in multi-step instruction adherence, zero-shot generalization, and programmatic code synthesis. Yet standalone LLMs remain next-token predictors: without external grounding, memory, and tool verification, they can produce fluent but factually incorrect outputs. Integrating LLMs with symbolic verifiers, structured memory, and standardized tool interfaces transforms them into the ``Agent Brain'' of Agentic AI.
+
+\section{Transformer Architecture (Concise Treatment)}
+\label{sec:transformer_arch}
+
+\index{Transformer Architecture}
+\index{Self-Attention}
+\index{KV Caching}
+At the heart of nearly every modern LLM is the decoder-only Transformer (Figure~\ref{fig:transformer_arch}). Its core computational primitive is \textbf{scaled dot-product self-attention}, which enables every token in a sequence to weigh the relevance of all prior tokens regardless of distance \cite{vaswani2017attention}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_1.jpg}
+    \caption{Transformer Architecture in Large Language Models}
+    \label{fig:transformer_arch}
+\end{figure}
+
+\subsection{Scaled Dot-Product and Multi-Head Attention}
+Each token representation is linearly projected into three vectors: a \textbf{Query} ($Q$, what information this token seeks), a \textbf{Key} ($K$, what information a token advertises), and a \textbf{Value} ($V$, the content aggregated if attended to). Attention weights are computed via:
+\begin{equation}
+\mathrm{Attention}(Q, K, V) = \mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M_{\text{causal}}\right)V
+\label{eq:self_attention}
+\end{equation}
+where $d_k$ is the key dimension (scaling by $\sqrt{d_k}$ prevents large dot products from pushing softmax into tiny-gradient saturation), and $M_{\text{causal}}$ masks future tokens with $-\infty$ so generation remains strictly autoregressive. \textbf{Multi-Head Attention} executes $h$ parallel attention heads in distinct subspaces---capturing syntax, coreference, and tool-schema structure simultaneously---before concatenating and projecting the outputs.
+
+Because self-attention is permutation-equivariant, position information is injected explicitly. Modern open and frontier LLMs widely adopt \textbf{Rotary Position Embeddings (RoPE)} \cite{su2024rope}, which encode relative token offsets via rotational matrices inside $Q$ and $K$, supporting long-context generalization.
+
+\subsection{Inside a Decoder-Only Transformer Block}
+Stacked $N$ times inside a modern backbone (commonly $32$--$80$ layers), each decoder block executes four residual operations on hidden state $x \in \R^{d_{\text{model}}}$:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Pre-Normalization (\texttt{RMSNorm}):} Stabilizes activation magnitudes prior to attention without shifting means, accelerating deep gradient flow.
+    \item \textbf{Causal Masked Multi-Head Attention:} Applies Equation~\eqref{eq:self_attention} across parallel subspaces, adding the result back via a skip connection: $h = x + \mathrm{MHA}(\mathrm{RMSNorm}(x))$. Modern models adopt \textbf{Grouped-Query Attention (GQA)}, sharing one $K, V$ head group across $4$--$8$ query heads to slash KV-cache memory overhead linearly.
+    \item \textbf{Second Pre-Normalization + Gated Feed-Forward Network (\texttt{SwiGLU}):} Passes each token vector independently through a parameterized non-linear transformation $W_{\text{down}}\big(\mathrm{SiLU}(W_{\text{gate}} u) \odot (W_{\text{up}} u)\big)$, storing relational facts inside synaptic feed-forward weights.
+    \item \textbf{Language Modeling Head:} Projects the final layer's last-token hidden vector through the unembedding matrix $W_U \in \R^{|\mathcal{V}| \times d_{\text{model}}}$ and applies softmax to emit the next-token probability distribution $P(w_{t+1} \mid w_{1:t})$.
+\end{enumerate}
+
+\begin{keyconcept}[Worked Numerical Example: Scaled Dot-Product Attention]
+Suppose key dimension $d_k = 4$ (scaling factor $\sqrt{d_k} = 2$). A query token has $q_1 = [2, 0, 0, 0]$, attending to two prior tokens with keys $k_1 = [1, 0, 0, 0]$, $k_2 = [0, 2, 0, 0]$ and value vectors $v_1 = [10, 0]$, $v_2 = [0, 20]$:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Scaled scores: $s_{11} = \frac{2\cdot 1}{2} = 1.0$, and $s_{12} = \frac{0}{2} = 0.0$.
+    \item Softmax weights: $w_1 = \frac{e^1}{e^1 + e^0} \approx \frac{2.718}{3.718} \approx 0.731$, and $w_2 = 1 - 0.731 = 0.269$.
+    \item Weighted value output: $0.731[10, 0] + 0.269[0, 20] = [7.31,\; 5.38]$.
+\end{enumerate}
+Notice how dividing by $\sqrt{d_k}$ keeps logits in a well-conditioned regime before softmax.
+\end{keyconcept}
+
+\subsection{Compute Complexity, KV Caching, and Quantization Math}
+Computing pairwise scores across $N$ tokens incurs $\mathcal{O}(N^2)$ time and memory complexity. Three engineering innovations keep agent loops responsive:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Key--Value (KV) Caching:} During autoregressive decoding, previously computed $K$ and $V$ tensors for the system prompt and conversation history are cached in GPU memory, so each new token only attends against cached vectors instead of recomputing the entire prefix. For a model with $n_{\text{layers}}$ transformer blocks, $n_{\text{kv}}$ key--value heads, head dimension $d_{\text{head}}$, sequence length $L$, and $b$ bytes per element (e.g., $2$ bytes for FP16), total KV cache size per request is:
+    \begin{equation}
+    \mathrm{Mem}_{\text{KV}} = 2 \cdot n_{\text{layers}} \cdot n_{\text{kv}} \cdot d_{\text{head}} \cdot L \cdot b
+    \label{eq:kv_cache_mem}
+    \end{equation}
+    For example, with $n_{\text{layers}}=32$, $n_{\text{kv}}=8$ (Grouped-Query Attention), $d_{\text{head}}=128$, $L=32{,}768$ tokens, and FP16 ($b=2$), one active agent trajectory consumes $2\times 32\times 8\times 128\times 32{,}768\times 2 \approx 4.29\text{ GB}$ of VRAM!
+    \item \textbf{FlashAttention:} IO-aware tiling algorithms \cite{dao2022flashattention} compute exact attention in fast GPU SRAM, minimizing slow high-bandwidth memory reads/writes and enabling $128\text{K}$--$1\text{M}+$ token context windows.
+    \item \textbf{Mixture-of-Experts (MoE) and Multimodal Encoders:} Sparse MoE layers activate only a subset of feedforward expert sub-networks per token (cutting inference FLOPs), while vision and audio adapters project images, UI screenshots, and speech directly into the LLM embedding space for multimodal perception.
+\end{itemize}
+
+\section{Tokens, Context Windows and Prompt Processing}
+\label{sec:tokens_context_windows}
+
+\index{Tokenization}
+\index{Context Window}
+\index{Byte Pair Encoding (BPE)}
+Before an LLM processes text, input strings are segmented into discrete integer IDs called \textbf{tokens} (Figure~\ref{fig:prompt_processing}). Modern tokenizers rely on subword algorithms such as \textbf{Byte Pair Encoding (BPE)} or Unigram language models, balancing vocabulary size ($32\text{K}$--$128\text{K}+$ tokens) against sequence length. In English, one token averages roughly $3.5$--$4$ characters ($\approx 0.75$ words); in morphologically rich or non-Latin Indian scripts (e.g., Devanagari, Telugu, Tamil), poorly trained tokenizers can split words into 2--4$\times$ more tokens, inflating latency and cost.
+
+\subsection{Worked Walkthrough: Byte Pair Encoding (BPE) Subword Merges}
+To understand why English strings stay compact while rare identifiers or regional scripts expand, trace how BPE builds its merge table during tokenizer training:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Byte Initialization:} Start from UTF-8 base bytes so any Unicode string (zero out-of-vocabulary failures) can be encoded. Suppose a tiny corpus holds \texttt{exam} ($5\times$), \texttt{exams} ($3\times$), and \texttt{example} ($2\times$).
+    \item \textbf{Iterative Pair Merging:} Count adjacent symbol pairs across the corpus. Pair \texttt{(e, x)} appears $10\times$; \texttt{(x, a)} appears $10\times$; \texttt{(a, m)} appears $10\times$. BPE successively merges \texttt{e+x} $\to$ \texttt{ex}, then \texttt{ex+a} $\to$ \texttt{exa}, then \texttt{exa+m} $\to$ \texttt{exam}.
+    \item \textbf{Vocabulary Cutoff Compression:} At inference time, \texttt{"exams"} splits neatly into two common tokens \texttt{["exam", "s"]}, whereas an unseen Devanagari or Telugu phrase rare in English-heavy training text falls back to single UTF-8 bytes ($3$ bytes per character), expanding a 10-word query into $40$--$60$ tokens instead of $\sim 14$!
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_2.jpg}
+    \caption{Prompt Processing Pipeline: Tokenization, Embeddings, and Role Structuring}
+    \label{fig:prompt_processing}
+\end{figure}
+
+Every LLM enforces a maximum \textbf{context window} $L_{\max}$ covering the sum of input tokens and generated output tokens. In an autonomous agent, this finite token budget must accommodate four competing regions:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{System Prompt:} Persistent role instructions, operational boundaries, safety guardrails, and output formatting rules.
+    \item \textbf{Tool Schemas and Retrieved Context:} JSON specifications of available tools plus document chunks retrieved via RAG (Chapter~6).
+    \item \textbf{User Prompts and Working History:} The active task directive alongside prior turns, thoughts, and tool observations.
+    \item \textbf{Generation Headroom:} Reserved tokens for the model's reasoning trace and final response or tool call.
+\end{enumerate}
+
+\begin{commonpitfall}[Ignoring Context Budget Overflow in Multi-Step Loops]
+A single web-page scrape or large SQL result returned by a tool can silently consume $20{,}000+$ tokens. Without output truncation, summarization, and explicit token accounting, a multi-step agent rapidly overflows its context window or suffers severe attention dilution.
+\end{commonpitfall}
+
+\begin{tryitbox}[Token Budget Allocator for an Agent Control Loop (Python 3.10+)]
+Below is a lightweight Python budget manager that tracks character-to-token approximations (or uses \texttt{tiktoken} when installed) and enforces a hard cap before calling an LLM (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Agent Context Window Budget Allocator (Tested Python 3.10.9)}]
+def estimate_tokens(text: str) -> int:
+    # Conservative heuristic (~4 chars/token for English; replace with tiktoken for exact counts)
+    return max(1, (len(text) + 3) // 4)
+
+def build_bounded_prompt(system: str, tools_desc: str, history: list[str],
+                         user_msg: str, max_ctx: int = 4096, reserve_out: int = 512) -> dict:
+    budget = max_ctx - reserve_out
+    fixed = estimate_tokens(system) + estimate_tokens(tools_desc) + estimate_tokens(user_msg)
+    remaining = budget - fixed
+    kept_history = []
+    for turn in reversed(history):
+        cost = estimate_tokens(turn)
+        if cost <= remaining:
+            kept_history.append(turn)
+            remaining -= cost
+        else:
+            break
+    kept_history.reverse()
+    return {"kept_turns": len(kept_history), "used_tokens": budget - remaining, "budget": budget}
+
+res = build_bounded_prompt(
+    system="You are a Campus Assistant.",
+    tools_desc="Tools: calendar_lookup, fee_status",
+    history=["Turn 1: checked attendance", "Turn 2: verified library clearance", "Turn 3: " + "x"*800],
+    user_msg="Book my viva slot."
+)
+print(res)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{LLM as an Agent Brain}
+\label{sec:llm_as_brain}
+
+\index{Agent Brain}
+Transitioning from a passive language generator to an active agent requires placing the LLM at the center of an iterative control loop (Figure~\ref{fig:llm_agent_brain}). Rather than outputting one final answer, the LLM functions as an executive policy: given current goal, memory, and latest tool observations, it either emits a structured tool invocation or declares task completion.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_3.jpg}
+    \caption{The LLM as an Agent Brain: Connecting Reasoning, Memory, and Action}
+    \label{fig:llm_agent_brain}
+\end{figure}
+
+Within this cognitive loop, the LLM typically toggles between three reasoning styles (explored fully in Chapter~5):
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{ReAct (Reason and Act):} Interleaves natural-language reasoning traces with immediate tool calls and observation checks \cite{yao2023react}.
+    \item \textbf{Plan-and-Execute:} Synthesizes an explicit multi-step plan upfront, executes steps sequentially, and replans only upon failure.
+    \item \textbf{Tree-of-Thoughts (ToT):} Generates and scores multiple branching candidate steps, backtracking from unpromising trajectories \cite{yao2023tot}.
+\end{itemize}
+
+\section{Anatomy of an Agent: Components and Control Loop}
+\label{sec:anatomy_of_agent}
+
+\index{Agent Anatomy}
+An LLM alone cannot perceive live systems, persist state across days, or enforce security policies. A complete autonomous agent wraps the LLM Brain inside five cooperating subsystems (Figure~\ref{fig:agent_components}):
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_4.jpg}
+    \caption{Core Architectural Components of an LLM-Based Autonomous Agent}
+    \label{fig:agent_components}
+\end{figure}
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{LLM Reasoning Core:} Interprets instructions, selects next actions, and synthesizes observations.
+    \item \textbf{Perception \& Input Normalizer:} Converts raw user text, documents, images, or API events into clean structured messages.
+    \item \textbf{Memory \& Knowledge Layer:} Combines short-term scratchpads with long-term episodic logs and RAG knowledge bases (Chapter~6).
+    \item \textbf{Tool \& Action Execution Harness:} Parses JSON tool calls, validates schemas, executes APIs or sandboxed code (Chapter~7), and handles retries.
+    \item \textbf{Observability \& Guardrails Stack:} Traces intermediate steps, checks policy rules, detects prompt injection, and enforces step/cost limits (Chapters~11--12).
+\end{enumerate}
+
+\begin{algobox}[Algorithm 4.1: Standard Single-Agent Control Loop]
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Initialize:} Set $t \leftarrow 0$, context $C_0 \leftarrow [\text{SystemPrompt}, \text{ToolSchemas}, \text{UserGoal}]$, step budget $T_{\max}$.
+    \item \textbf{While} $t < T_{\max}$:
+    \begin{itemize}[leftmargin=*,itemsep=1pt]
+        \item Enforce input/context guardrails on $C_t$.
+        \item Query LLM Brain: $y_t \sim \text{LLM}(C_t)$.
+        \item If $y_t$ is a \textbf{Final Answer}, validate output guardrails and \textbf{return} $y_t$.
+        \item If $y_t$ is a \textbf{Tool Call} $(\text{name}, \text{args})$: verify permissions, execute tool in sandbox to obtain observation $o_t$, append $(y_t, o_t)$ to $C_{t+1}$, and increment $t \leftarrow t+1$.
+    \end{itemize}
+    \item \textbf{Fallback:} If $t = T_{\max}$, terminate gracefully and escalate to user or supervisor.
+\end{enumerate}
+\end{algobox}
+
+\section{Limits of LLMs: Hallucination, Context and Reasoning Decay}
+\label{sec:limits_of_llms}
+
+\index{Hallucination}
+\index{Context Decay}
+\index{Reasoning Decay}
+Understanding the failure modes of neural backbones is essential before entrusting them with autonomous actions:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Parametric Knowledge Cutoff and Hallucination:} An LLM's weights freeze knowledge at training time. When queried about private campus rules, live inventory, or post-cutoff facts without RAG, autoregressive sampling produces fluent, high-confidence fabrications (\emph{hallucinations}).
+    \item \textbf{Context Dilution and ``Lost in the Middle'':} Even inside 100K+ token windows, empirical studies show attention degrades over very long prompts, especially for facts buried in the middle of retrieved passages rather than near the beginning or end.
+    \item \textbf{Reasoning Length Decay:} As sequential chains grow longer, small per-step error probabilities compound multiplicatively: if each step succeeds independently with probability $p=0.92$, a $5$-step chain succeeds with probability $0.92^{5} \approx 0.66$, a $10$-step chain with $0.92^{10} \approx 0.43$, and a $20$-step unverified chain with $0.92^{20} \approx 0.19$. Adding deterministic step verification breaks this exponential decay: if each step is checked by a verifier (Pydantic parser, SQL dry-run, or unit test) allowing $1$ automatic retry upon failure, effective per-step failure drops from $(1-p)=0.08$ to $(1-p)^2=0.0064$ ($p_{\text{eff}} = 0.9936$), lifting 20-step chain completion from $19\%$ back up to $0.9936^{20} \approx 87.9\%$!
+    \item \textbf{State Hallucination and Tool-Schema Drift:} Without external state tracking, LLMs frequently assume a failed tool call succeeded, invent non-existent API parameters, or drop constraints stated earlier in a conversation. Always keep authoritative workflow state in explicit Python/JSON objects outside the chat buffer and pass concise structured summaries on every turn.
+    \item \textbf{Non-Determinism:} Even at temperature $0$, floating-point non-associativity across batched GPU kernels or sparse MoE routing can produce subtle output variations across runs. Deterministic wrappers must therefore assert postconditions regardless of temperature setting.
+\end{itemize}
+
+\section{Neuro-Symbolic Hybrids}
+\label{sec:neuro_symbolic}
+
+\index{Neuro-Symbolic AI}
+To overcome the statistical brittleness of pure neural reasoning, modern agent architectures adopt a \textbf{Neuro-Symbolic (NeSy)} division of labor. Rather than forcing the LLM to perform exact arithmetic, formal constraint checking, or database joins inside token generation, the architecture delegates those tasks to deterministic symbolic engines:
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Neural Semantic Front-End:} The LLM parses ambiguous natural language, selects relevant schemas, and translates user intent into formal artifacts---such as SQL queries, Python expressions, PDDL planning files, or Z3/MiniZinc constraints.
+    \item \textbf{Symbolic Verification \& Execution Back-End:} A deterministic interpreter, compiler, database engine, or SMT solver checks syntax, enforces hard invariants, and computes exact answers.
+    \item \textbf{Closed-Loop Feedback:} If the symbolic engine rejects an invalid query or reports an unsatisfied constraint, the error message returns to the LLM for targeted repair (e.g., Lean theorem-proving loops or SQL syntax repair).
+\end{itemize}
+
+\begin{tryitbox}[Neuro-Symbolic Constraint Checker for Campus Fee Waivers (Python 3.10+)]
+Instead of letting an LLM guess fee discounts mentally, a neuro-symbolic agent translates natural-language rules into deterministic constraints checked by Python before approving a waiver (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Neuro-Symbolic Deterministic Eligibility & Arithmetic Verifier (Tested Python 3.10.9)}]
+def check_scholarship_constraints(cgpa: float, attendance: int, income_lakh: float) -> dict:
+    rules = {
+        "merit_ok": cgpa >= 8.0,
+        "attendance_ok": attendance >= 75,
+        "income_ok": income_lakh <= 4.5,
+    }
+    eligible = all(rules.values())
+    waiver_inr = 25000 if (eligible and cgpa >= 9.0) else (15000 if eligible else 0)
+    return {"eligible": eligible, "waiver_inr": waiver_inr, "failed": [k for k, v in rules.items() if not v]}
+
+print("Case A:", check_scholarship_constraints(9.1, 84, 3.2))
+print("Case B:", check_scholarship_constraints(8.5, 70, 3.0))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{goingdeeper}[Training Pipeline of an Agentic Backbone: Pre-Training $\to$ SFT $\to$ RLHF/RLVR]
+Modern reasoning models undergo four distinct training stages before acting as Agent Brains: (1) \textbf{Self-Supervised Pre-Training} on trillions of text/code tokens optimizing next-token cross-entropy loss; (2) \textbf{Supervised Fine-Tuning (SFT)} on curated multi-turn tool-use, instruction, and JSON-schema dialogues; (3) \textbf{Preference Alignment} (RLHF/DPO) shaping helpfulness and safety boundaries; and (4) \textbf{Reinforcement Learning with Verifiable Rewards (RLVR / GRPO)} training internal chain-of-thought trajectories against deterministic compilers, unit tests, and math verifiers (detailed in Chapter~10). Without SFT formatting alignment, raw base models merely continue user text predictively rather than acting as obedient assistants that emit clean \texttt{<tool\_call>} boundaries.
+\end{goingdeeper}
+
+\section{Decoding Mechanics, Quantization, and Memory Budgeting}
+\label{sec:decoding_quantization}
+
+\index{Decoding Strategies}
+\index{Temperature}
+\index{Top-p Nucleus Sampling}
+\index{Quantization}
+Once the Transformer outputs raw vocabulary logits $z \in \R^{|\mathcal{V}|}$, the \textbf{decoding strategy} selects the next output token. Choosing decoding parameters improperly causes tool-calling syntax breaks or repetitive loops:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Temperature Scaling ($T$):} Divides logits before softmax to sharpen or flatten output probabilities:
+    \begin{equation}
+    P(w_i) = \frac{\exp(z_i / T)}{\sum_{j=1}^{|\mathcal{V}|} \exp(z_j / T)}
+    \label{eq:temp_softmax}
+    \end{equation}
+    Setting $T \to 0$ (\textbf{greedy decoding}) always selects $\argmax_i z_i$, maximizing repeatability for JSON schema emission and SQL translation. Setting $T \in [0.6, 0.9]$ encourages diversity for multi-path ToT/Self-Consistency exploration (Chapter~5).
+    \item \textbf{Top-$k$ and Top-$p$ (Nucleus) Sampling:} Top-$k$ restricts sampling to the $k$ highest-logit tokens, while \textbf{Top-$p$} retains the minimal candidate token set whose cumulative probability exceeds $p$ (e.g., $p = 0.90$), adapting dynamically when predictions are crisp versus uncertain.
+\end{itemize}
+
+\begin{keyconcept}[Worked Numerical Example: Softmax Temperature Impact on Tool Selection]
+Suppose the next token decides between candidate tokens \texttt{check} ($z_1 = 4.0$), \texttt{lookup} ($z_2 = 2.0$), and \texttt{delete} ($z_3 = 1.0$). Applying Equation~\eqref{eq:temp_softmax}:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item At \textbf{low temperature $T = 0.5$}: scaled logits are $(8.0, 4.0, 2.0)$. Probabilities sharpen to $P(\text{check}) \approx 0.980$, $P(\text{lookup}) \approx 0.018$, $P(\text{delete}) \approx 0.002$---strongly locking onto the highest-confidence tool verb.
+    \item At \textbf{high temperature $T = 2.0$}: scaled logits flatten to $(2.0, 1.0, 0.5)$. Probabilities smear across choices: $P(\text{check}) \approx 0.630$, $P(\text{lookup}) \approx 0.232$, $P(\text{delete}) \approx 0.141$---raising hazardous mis-selection risk by over $70\times$!
+\end{itemize}
+For deterministic tool routing and extraction, keep $T \in [0.0, 0.2]$; raise temperature strictly inside exploratory brainstorming branches.
+\end{keyconcept}
+
+\subsection{Weight Quantization and GPU VRAM Sizing}
+Deploying open-weight LLMs (such as 7B--70B models) inside campus servers or laptops requires estimating GPU VRAM across both static weights and runtime KV cache (Equation~\eqref{eq:kv_cache_mem}). Storing $P$ billion parameters at $b_{\text{w}}$ bits per weight requires weight memory:
+\begin{equation}
+\mathrm{Mem}_{\text{weights}} \approx \frac{P \cdot b_{\text{w}}}{8} \times 1.15 \quad (\text{bytes, with } \sim 15\% \text{ runtime overhead})
+\label{eq:vram_weights}
+\end{equation}
+Compressing weights from FP16 ($16\text{ bits}$) via \textbf{INT8} ($8\text{ bits}$) or \textbf{4-bit Quantization} (AWQ, GPTQ, or GGUF \texttt{Q4\_K\_M}, $\sim 4.5\text{ bits/param}$) halves or quarters memory footprint while typically retaining $>98\%$ of core reasoning accuracy.
+
+\begin{keyconcept}[Worked VRAM Audit: Can a 14B Agent Brain Fit on One 16 GB GPU?]
+Suppose a college lab owns an NVIDIA T4 or RTX A4000 with $16\text{ GB}$ VRAM and wants to host a $P = 14\times 10^9$ model serving $32\text{K}$ context:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{FP16 ($b_{\text{w}}=16$):} $14 \times 2 \times 1.15 \approx 32.2\text{ GB}$---does NOT fit even with zero context!
+    \item \textbf{4-bit Quantized ($b_{\text{w}}=4.5$):} $14 \times \frac{4.5}{8} \times 1.15 \approx 9.06\text{ GB}$ weights, leaving nearly $7\text{ GB}$ free for KV cache ($\sim 2\text{--}3\text{ GB}$ at $16\text{K}$ GQA context) and CUDA activations. Quantization turns multi-GPU enterprise hardware requirements into practical single-workstation lab deployments!
+\end{itemize}
+\end{keyconcept}
+
+\begin{tryitbox}[Auditing Agent GPU VRAM Feasibility in Python (Python 3.10+)]
+Use this standalone estimator before downloading local weights for campus projects (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Agent Weight + KV Cache VRAM Sizing Calculator (Tested Python 3.10.9)}]
+def estimate_vram_gb(params_b: float, bits_w: float, layers: int, kv_heads: int,
+                     head_dim: int, ctx_len: int) -> dict:
+    w_gb = (params_b * 1e9 * (bits_w / 8.0) * 1.15) / (1024 ** 3)
+    kv_gb = (2 * layers * kv_heads * head_dim * ctx_len * 2) / (1024 ** 3)
+    return {"weights_gb": round(w_gb, 2), "kv_gb": round(kv_gb, 2), "total_gb": round(w_gb + kv_gb, 2)}
+
+print("14B Q4 @ 16K:", estimate_vram_gb(14.0, 4.5, layers=48, kv_heads=8, head_dim=128, ctx_len=16384))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{pausereflect}[Why Not Let the LLM Do Arithmetic Directly?]
+Ask a 7B model to multiply two 6-digit integers directly in text versus letting it emit \texttt{python\_exec("482913 * 719402")}. Which approach scales reliably inside an accounting or GST compliance agent, and why?
+\end{pausereflect}
+
+\section{Choosing a Model: Open vs.\ Proprietary, Small Models and Indic LLMs}
+\label{sec:choosing_model}
+
+\index{Small Language Models (SLMs)}
+\index{Indic LLMs}
+Selecting the right LLM for an agent involves balancing accuracy, tool-calling reliability, latency, privacy, and cost. Table~\ref{tab:model_selection} compares the major model tiers used in agentic engineering.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Model Selection Guide for Agentic Architectures}
+\label{tab:model_selection}
+\begin{tabularx}{\textwidth}{p{2.7cm}XXX}
+\toprule
+\textbf{Model Tier} & \textbf{Examples / Families} & \textbf{Strengths for Agents} & \textbf{Best Role in Architecture} \\
+\midrule
+\textbf{Frontier Proprietary} & GPT series, Claude series, Gemini series & Highest complex planning, coding, and tool-schema accuracy & Complex orchestrators, code repair, judge models \\
+\addlinespace
+\textbf{Open-Weight Large / MoE} & Llama, Qwen, Mistral, DeepSeek families & Self-hostable data privacy, fine-tunable, strong reasoning & Enterprise private deployments, on-premise RAG \\
+\addlinespace
+\textbf{Small Language Models (SLMs, 1B--9B)} & Llama-3.2-3B, Qwen2.5-3B/7B, Gemma, Phi & Ultra-low latency, edge/laptop friendly, cheap routing & Intent classification, guardrails, summarization, edge IoT \\
+\addlinespace
+\textbf{Indic \& Multilingual Models} & AI4Bharat (Airavata / IndicTrans), Sarvam / BharatGPT & Native tokenization and cultural fluency across Indian scripts & Citizen helplines, agri/health voice agents, campus portals \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{indiancontext}[Why Tokenization and Indic Models Matter in India]
+When a rural advisory or Campus Assistant serves queries in Telugu, Hindi, Tamil, or Marathi, English-centric BPE tokenizers often split Indic scripts into tiny byte fragments, tripling token counts and latency. Combining \textbf{Bhashini} ASR/translation pipelines or Indic-adapted models (such as \textbf{AI4Bharat} releases) with structured English tool schemas allows agents to converse naturally in regional languages while keeping backend API calls crisp and reliable.
+\end{indiancontext}
+
+\begin{casestudybox}[Campus Assistant Agent: Upgrading the Brain with Hybrid Model Routing]
+\textbf{Scenario:} A university deploys our Campus Assistant for 12{,}000 students. Routing every query---including simple ``When does the library close?'' questions---to a large frontier API costs too much and adds $3$ seconds of latency.\\
+\textbf{Architecture:} The team implements a two-tier Brain: (1) a local 3B SLM checks safety and classifies whether the query is a simple FAQ or multi-step tool task; (2) simple queries run locally via RAG, while complex multi-step academic-regulation queries route to a higher-capacity model paired with deterministic Python eligibility checks.\\
+\textbf{Outcome:} Average query cost drops sharply while multi-step reasoning accuracy remains high on complex graduation-audit requests.
+\end{casestudybox}
+
+\subsection{Inference Latency Anatomy: Prefill vs.\ Decode}
+Students optimizing slow agent loops must inspect two distinct GPU phases cleanly:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Prefill Phase (Time-to-First-Token, TTFT):} Processes all system rules, JSON tool schemas, retrieved chunks, and prior turns in parallel across tensor cores (\emph{compute-bound}). Large uncached prompts ($12{,}000$ tokens) trigger noticeable initial stalls before token~1 streams out.
+    \item \textbf{Decode Phase (Time-per-Output-Token, TPOT):} Generates output tokens strictly one token at a time, loading model weights repeatedly from GPU memory per step (\emph{memory-bandwidth bound}). Emitting compact JSON tool invocations ($40$ tokens) rather than verbose explanatory essays ($400$ tokens) cuts decode wait by $10\times$.
+\end{enumerate}
+
+\subsection{Attention Variant Comparison: MHA, MQA, and GQA}
+While Chapter~4 introduced Scaled Dot-Product Attention conceptually, production deployment memory depends heavily on how Keys and Values are shared across attention heads:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Multi-Head Attention (MHA):} Assigns distinct $K$ and $V$ projection heads to every Query head ($n_{\text{kv}} = n_{\text{q}}$). Maximizes representational capacity per layer but consumes maximum KV-cache VRAM.
+    \item \textbf{Multi-Query Attention (MQA):} Shares a single global $K, V$ head across all Query heads ($n_{\text{kv}} = 1$), slashing KV cache by $n_{\text{q}}\times$ at a slight reasoning fidelity penalty.
+    \item \textbf{Grouped-Query Attention (GQA):} Partitions Query heads into $G$ groups sharing one $K, V$ head each (commonly $32$ Query heads grouped into $n_{\text{kv}} = 8$ groups, cutting KV cache by $4\times$ while preserving MHA quality---the industry default across Llama~3, Qwen~2.5, and Mistral backbones).
+\end{itemize}
+
+\begin{miniprojectbox}[Stage 4: Benchmarking Two Model Backends on Campus Queries]
+Select 10 test queries for your Campus Assistant (5 simple lookups, 5 multi-step policy/calculation queries). Run them against a compact local Ollama model (e.g., \texttt{qwen2.5:3b}) and a free-tier cloud model (or mock harness), recording latency, token count, and JSON-formatting accuracy. Summarize when the SLM succeeds and where it fails.
+\end{miniprojectbox}
+
+\section{Prompting vs.\ RAG vs.\ Fine-Tuning: Decision Matrix & BPE Mechanics}
+\label{sec:prompt_rag_finetune}
+
+\index{Fine-Tuning vs.\ RAG}
+\index{Byte Pair Encoding}
+When an LLM Agent Brain fails to answer campus queries accurately, teams frequently debate three remedies: refining prompts, connecting RAG, or fine-tuning weights. Choosing incorrectly wastes months of GPU compute (Table~\ref{tab:ch4_customize_matrix}):
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Decision Matrix: Choosing Among Prompting, RAG, and Fine-Tuning for Agent Brains}
+\label{tab:ch4_customize_matrix}
+\begin{tabularx}{\textwidth}{p{2.9cm}p{3.0cm}XX}
+\toprule
+\textbf{Intervention} & \textbf{What It Changes} & \textbf{Ideal Problem Type} & \textbf{Main Limitation} \\
+\midrule
+\textbf{Prompt Engineering} & Runtime instruction framing & Fixing output format, tone, step-by-step structure & Consumes per-query context tokens \\
+\textbf{RAG Grounding} & Live retrieved external passages & Frequently updated facts, campus circulars, private DBs & Bounded by retriever Recall@$K$ \\
+\textbf{SFT / LoRA Tuning} & Neural policy weights & Teaching unfamiliar syntax, Indian dialects, terse SQL habits & Slow update cycle; forgets stale facts unless refreshed \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Tokenization Edge Cases for Numeric & Tool Inputs}
+Subword tokenizers treat leading spaces and digits inconsistently across model families. In many BPE tokenizers, \texttt{"75"} and \texttt{" 75"} map to two completely distinct token IDs, while a seven-digit roll number like \texttt{"2201458"} splits into arbitrary sub-chunks (\texttt{"220"} + \texttt{"145"} + \texttt{"8"}) rather than semantic place values. Consequently, prompting an LLM to perform direct digit comparison across strings invites off-by-one slips—reinforcing Chapter~4's neuro-symbolic rule to offload arithmetic and roll-number parsing to deterministic Python helpers.
+
+\begin{tryitbox}[Mini Byte-Pair Encoding (BPE) Subword Merge Simulator (Python 3.10+)]
+Observe firsthand how BPE compresses frequent character pairs iteratively into reusable subword tokens while leaving rare substrings split (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Minimal BPE Subword Pair-Merging Simulation (Tested Python 3.10.9)}]
+from collections import Counter
+
+corpus = {"e x a m _": 5, "e x a m s _": 3, "e x i t _": 2}
+for step in range(1, 4):
+    pairs = Counter()
+    for word, freq in corpus.items():
+        syms = word.split()
+        for a, b in zip(syms, syms[1:]):
+            pairs[(a, b)] += freq
+    best = pairs.most_common(1)[0][0]
+    merged = "".join(best)
+    corpus = {w.replace(f"{best[0]} {best[1]}", merged): f for w, f in corpus.items()}
+    print(f"Merge {step}: {best} -> vocab sample: {list(corpus.keys())}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Intuition Behind Residual Streams, FlashAttention, and Context Ordering}
+\label{sec:residual_flash_ordering}
+
+To build an intuitive mental model of an LLM without getting lost in tensor notation, imagine the Transformer's hidden representations as a \textbf{shared multi-lane highway} called the \emph{residual stream}. Every token enters at layer~0 carrying its word identity plus positional rotation (RoPE). Rather than overwriting prior work, each attention head and feed-forward block \emph{reads} signals from the highway, computes a contextual refinement, and \emph{adds} its result right back onto the highway ($x_{l+1} = x_l + \mathrm{Attn}(x_l) + \mathrm{FFN}(x_l)$). Early layers resolve local grammar and entity names (\texttt{"22CS101"}), middle layers connect cross-sentence coreferences and logical rules, and upper layers assemble exact next-token candidates for tool calls or prose.
+
+\subsection{Why FlashAttention Speeds Up Long Agent Contexts}
+Why did early $32\text{K}$-token context windows stall even when GPU Tensor Cores sat mostly idle? The bottleneck was memory bandwidth rather than raw multiplication speed! Standard attention materializes the huge $N \times N$ score matrix ($32{,}768 \times 32{,}768 \approx 1.07\text{ billion}$ numbers per head!) inside relatively slow High-Bandwidth Memory (HBM) between matrix multiplies and softmax. \textbf{FlashAttention} \cite{dao2022flashattention} tiles $Q, K, V$ into small rectangular blocks fitting cleanly inside ultra-fast on-chip GPU SRAM, computes exact online softmax scaling directly in SRAM without writing the full $N \times N$ table back to HBM, and unlocks $128\text{K}$--$1\text{M}$ windows at $2\text{--}4\times$ higher wall-clock throughput.
+
+\subsection{Engineering Prompts Against ``Lost in the Middle'' Dilution}
+Even with FlashAttention, LLM attention weights follow a characteristic U-shaped curve across long prompts: tokens near the \emph{very beginning} (system role) and the \emph{very end} (immediate user question + latest observation) receive crisp attention, whereas facts buried near token $50{,}000$ in the middle suffer degraded recall. Practical prompt assembly follows three structural rules:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Place invariant behavioral rules and JSON schemas at the top (boosting prefix KV caching!).
+    \item Rerank retrieved RAG passages to keep the top-$4$--$6$ most critical chunks rather than dumping $40$ raw snippets into the middle.
+    \item Restate hard safety constraints and the active step goal immediately above the final assistant turn trigger.
+\end{enumerate}
+
+\section{End-to-End Trace Through a Toy Causal Transformer Block}
+\label{sec:toy_transformer_trace_ch4}
+
+Before relying on an LLM as an Agent Brain, students benefit from watching exact floating-point numbers flow cleanly through one causal self-attention layer over a 2-token prompt \texttt{["check", "marks"]}:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Tokenization & Embedding Lookup:} Suppose \texttt{"check"} maps to token ID~104 and vector $x_1 = [1.0, 0.0]$, while \texttt{"marks"} maps to ID~882 and $x_2 = [0.5, 1.0]$.
+    \item \textbf{Causal Masking Matrix $M_{\text{causal}}$:} Token~1 (\texttt{"check"}) may attend only to position~1 ($w_{12} = 0$, enforced by masking score $s_{12} = -\infty$ prior to softmax), whereas Token~2 (\texttt{"marks"}) attends jointly across positions $1$ and $2$, blending syntax (\texttt{check}) with target object (\texttt{marks}).
+    \item \textbf{Residual Addition & Output Logits:} Adding attention context back into the residual vector $x_2 + \Delta_{\text{attn}}$ and passing through SwiGLU shifts final vocabulary probabilities sharply away from conversational prose toward tool verbs like \texttt{"sql\_select"} or \texttt{"attendance\_api"}.
+\end{enumerate}
+
+\begin{tryitbox}[Causal Scaled Dot-Product Attention Verifier (Python 3.10+)]
+Verifying Equation~\eqref{eq:self_attention} numerically across a 2-token sequence with causal masking so future tokens contribute exactly zero attention weight (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Pure-Python Causal Self-Attention Weight Verifier (Tested Python 3.10.9)}]
+import math
+
+Q = [[1.0, 0.0], [0.5, 1.0]]
+K = [[1.0, 0.0], [0.0, 2.0]]
+dk = 2
+
+for i, qi in enumerate(Q):
+    scores = []
+    for j, kj in enumerate(K):
+        if j > i:
+            scores.append(float("-inf"))  # Causal mask blocks future positions
+        else:
+            scores.append(sum(a * b for a, b in zip(qi, kj)) / math.sqrt(dk))
+    exps = [0.0 if s == float("-inf") else math.exp(s) for s in scores]
+    weights = [round(e / sum(exps), 3) for e in exps]
+    print(f"Token {i+1} causal weights:", weights)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Step-by-Step Numerical Walkthrough: Scaled Dot-Product Attention}
+\label{sec:ch4_attention_math_walkthrough}
+
+Many undergraduate introductions treat Transformer self-attention \cite{vaswani2017attention} as an opaque matrix equation. Tracing tiny two-dimensional vectors reveals cleanly why scaling dot products by $\sqrt{d_k}$ keeps gradient signals alive during reasoning and tool selection. Consider three campus tokens: $t_1 = \texttt{"check"}$, $t_2 = \texttt{"fee"}$, $t_3 = \texttt{"dues"}$, with projection dimension $d_k = 4$ (scaling factor $\sqrt{d_k} = 2$). Suppose the Query vector for $t_3$ (\texttt{"dues"}) and Key vectors for all three tokens are:
+\[
+\vect{q}_3 = [2, 0, 2, 0], \quad
+\vect{k}_1 = [1, 1, 0, 0], \quad
+\vect{k}_2 = [2, 0, 1, 0], \quad
+\vect{k}_3 = [2, 0, 2, 0].
+\]
+\begin{enumerate}
+    \item \textbf{Raw Dot Products:} $\vect{q}_3 \cdot \vect{k}_1 = 2$, $\vect{q}_3 \cdot \vect{k}_2 = 6$, and $\vect{q}_3 \cdot \vect{k}_3 = 8$.
+    \item \textbf{Scaling by $\sqrt{d_k} = 2$:} Dividing raw scores yields $[1.0, 3.0, 4.0]$. Notice that without scaling in high dimensions ($d_k = 128$), extreme dot products saturate Softmax toward $[0.0, 0.0, 1.0]$ with vanishing near-zero gradients.
+    \item \textbf{Softmax Weights:} Computing $e^1 \approx 2.72$, $e^3 \approx 20.09$, $e^4 \approx 54.60$ (sum $= 77.41$) yields attention weights $\alpha_{3,\cdot} = [0.035, 0.260, 0.705]$. Token \texttt{"dues"} attends primarily to itself ($70.5\%$) and meaningfully to \texttt{"fee"} ($26.0\%$), blending semantic meaning cleanly before invoking a fee-ledger tool.
+\end{enumerate}
+
+\section{Plain-Language Guide: Context Rot, Needle-in-a-Haystack, and Token Sampling}
+\label{sec:ch4_sampling_rot}
+
+Even when modern models advertise $128\text{K}$ or $1\text{M}$ token context windows, empirical \textit{Needle-in-a-Haystack} evaluations consistently expose two operational realities students must factor into agent architecture:
+\begin{itemize}
+    \item \textbf{Context Rot \& Quadratic Latency:} Dumping fifty past conversation logs and forty irrelevant manual pages into the context window degrades reasoning accuracy monotonically (\textit{context rot}) while driving quadratic prefill time up sharply. Keep working context concise by offloading cold history into external RAG indices.
+    \item \textbf{Greedy vs.\ Top-$p$ (Nucleus) Sampling:} For deterministic JSON tool calls, set temperature $T = 0.0$ (greedy decoding always selects the highest-probability next token). For creative brainstorming in Tree-of-Thought branches, raise $T \approx 0.7$ paired with Top-$p = 0.90$, retaining only the smallest token subset whose cumulative probability reaches $90\%$ while truncating low-probability nonsense tails.
+\end{itemize}
+
+\section{Open-Weights Model Sizing Cheat Sheet for University Labs}
+\label{sec:ch4_quantisation_matrix}
+
+Selecting an open-weights backbone model without checking parameter memory and KV-cache headroom causes immediate \texttt{CUDA OutOfMemoryError} crashes during classroom demonstrations. Table~\ref{tab:ch4_vram_guide} pairs representative model tiers across FP16 (16-bit full half-precision), Q8\_0 (8-bit near-lossless), and Q4\_K\_M (4-bit student-friendly quantisation) against typical institutional hardware budgets.
+
+\begin{table}[htbp]
+\centering
+\caption{Practical VRAM footprint and campus agent role guidance for open-weights LLMs.}
+\label{tab:ch4_vram_guide}
+\begin{tabular}{@{}p{2.4cm}p{2.1cm}p{2.1cm}p{2.5cm}p{5.2cm}@{}}
+\toprule
+\textbf{Model Size} & \textbf{FP16 Weights} & \textbf{Q4\_K\_M Weights} & \textbf{Min GPU (+4K KV)} & \textbf{Ideal Campus Agent Workload} \\ \midrule
+3B--4B SLM & $6$--$8\text{ GB}$ & $2.2$--$2.8\text{ GB}$ & $6\text{ GB}$ Laptop GPU / CPU & Fast intent classification, Pydantic slot extraction, offline mobile triage \\
+7B--8B Model & $14$--$16\text{ GB}$ & $4.5$--$5.2\text{ GB}$ & $8$--$12\text{ GB}$ (RTX 3060/4060) & Standard classroom ReAct loops, single-step RAG synthesis, MCP lab testing \\
+14B--32B Mid & $28$--$64\text{ GB}$ & $9.0$--$19.5\text{ GB}$ & $24\text{ GB}$ (RTX 4090 / L4) & Complex multi-hop SQL writing, reliable schema tool calling, judge evaluation \\
+70B Frontier & $\sim 140\text{ GB}$ & $\sim 40\text{ GB}$ & $48$--$80\text{ GB}$ (A6000 / A100) & Deep strategic planning, synthetic RFT teacher rollouts, complex arbitration \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Rotary Position Embedding Intuition and Training Stage Roles}
+\label{sec:ch4_rope_stages}
+
+When long multi-step transcripts exceed pre-training lengths, positional encoding determines whether attention heads track distant tool outputs accurately. Unlike rigid sinusoidal vectors added once at Layer~0, \textbf{Rotary Position Embeddings (RoPE)} \cite{su2024rope} encode relative token separation $\Delta m = m - n$ by rotating Query and Key vector pairs through angle $m\theta_k$ before computing their dot product, guaranteeing attention weight alignment shifts cleanly by relative distance rather than decaying arbitrarily at unseen positions.
+
+Equally important for practitioners is recognising which capability enters the model at each training stage:
+\begin{itemize}
+    \item \textbf{Pre-Training (Trillions of Tokens):} Builds broad world knowledge, Python syntax fluency, and general semantic associations across languages.
+    \item \textbf{Mid-Training / Long-Context Extension:} Stretches context window geometry cleanly from $8\text{K}$ to $128\text{K}$ by scaling RoPE base frequencies (\textit{ABF / YaRN}) on repository-level code and long transcripts.
+    \item \textbf{Post-Training (SFT + DPO / GRPO):} Instils instruction obedience, refusal safety boundaries, explicit \texttt{<|tool\_call|>} turn tokens, and step-by-step verification habits.
+\end{itemize}
+
+\section{Multi-Head Diversity vs.\ Grouped-Query Attention Memory Compression}
+\label{sec:ch4_mha_mqa_gqa}
+
+Early Transformer decoders assigned every single attention Query head its own dedicated Key and Value cache tensors (\textit{Multi-Head Attention}, MHA). When scaling to $64$ or $80$ layers inside frontier reasoning backbones serving long multi-turn agent transcripts, storing independent Key--Value projections across $64$ heads explodes VRAM footprints rapidly. Modern serving engines resolve this bottleneck cleanly through two architectural variants summarised in Table~\ref{tab:ch4_attn_variants}: \textbf{Multi-Query Attention (MQA)} shares a single Key--Value pair across all Query heads, cutting KV cache memory by $64\times$ at a slight reasoning-accuracy cost, whereas \textbf{Grouped-Query Attention (GQA)} partitions Query heads into $8$ small groups sharing $1$ KV head per group---retaining near-MHA tool-calling quality while slashing cache footprint by $8\times$.
+
+\begin{table}[htbp]
+\centering
+\caption{KV-cache scaling across attention topologies for an 80-layer, $d_h=128$, 8K-context request.}
+\label{tab:ch4_attn_variants}
+\begin{tabular}{@{}p{3.0cm}p{2.3cm}p{3.0cm}p{5.8cm}@{}}
+\toprule
+\textbf{Attention Topology} & \textbf{KV Heads ($H_{kv}$)} & \textbf{KV RAM per 8K Seq} & \textbf{Production Agentic Trade-Off} \\ \midrule
+Standard MHA & $64$ & $\sim 20.9\text{ GB}$ & Maximum expressivity; severely concurrency-starved under batch load \\
+Grouped-Query (GQA) & $8$ & $\sim 2.62\text{ GB}$ & Sweet spot for Llama-3/Qwen backbones; enables $8\times$ more active users \\
+Multi-Query (MQA) & $1$ & $\sim 0.33\text{ GB}$ & Extreme throughput for high-speed speculative draft verifiers \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{goingdeeper}[Attention Sinks and Sliding-Window Long Context Retention]
+Empirical analysis of long transformer traces demonstrates that initial system-prompt tokens absorb disproportionately large Softmax attention weights across layers (\textit{attention sinks}), acting as structural probability mass anchors even when topically unrelated to user queries. Never naively drop Token~0--4 when truncating overflowing sliding-window histories; always pin initial system instructions permanently alongside the most recent sliding conversation tail.
+\end{goingdeeper}
+
+\section{Summary}
+\label{sec:summary_ch4}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Large Language Models use the \textbf{Transformer} architecture and scaled dot-product self-attention ($Q, K, V$) to model long-range context in parallel.
+    \item \textbf{KV caching}, \textbf{FlashAttention}, and \textbf{Mixture-of-Experts} reduce the $\mathcal{O}(N^2)$ attention bottleneck for long-horizon agent loops.
+    \item Inputs are segmented via subword tokenization (e.g., BPE) into finite \textbf{context windows} shared across system prompts, tool schemas, retrieved chunks, and history.
+    \item An LLM becomes an \textbf{Agent Brain} when embedded in a perception--memory--planning--tool--guardrail control loop.
+    \item Pure LLMs suffer from \textbf{hallucination}, \textbf{lost-in-the-middle context decay}, and \textbf{reasoning length decay} over long chains.
+    \item \textbf{Neuro-symbolic hybrids} delegate arithmetic, database queries, and constraint verification to deterministic symbolic engines.
+    \item Practical agent design pairs \textbf{frontier models}, \textbf{open-weight models}, \textbf{SLMs}, and \textbf{Indic LLMs} based on cost, latency, privacy, and linguistic coverage.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Large Language Model (LLM), Transformer, Self-Attention, RoPE, KV Caching, BPE Tokenization, Context Window, Agent Brain, Hallucination, Reasoning Decay, Neuro-Symbolic AI, Small Language Model (SLM), Indic LLMs.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item In scaled dot-product attention $\mathrm{softmax}(QK^\top/\sqrt{d_k})V$, why is $QK^\top$ divided by $\sqrt{d_k}$?
+    \item What does KV caching store during autoregressive LLM inference, and why does it speed up multi-turn agent loops?
+    \item Name the four competing consumers of an agent's context window.
+    \item What is ``reasoning length decay''? Give a brief numerical illustration.
+    \item State one advantage of using a Small Language Model (SLM) for intent routing ahead of a larger reasoning model.
+    \item What is the role of the causal mask matrix $M_{\text{causal}}$ inside a decoder-only Transformer?
+    \item Fill in the blank: Sparse \underline{\hspace{2.5cm}} layers route each token through only a small subset of feedforward sub-networks to reduce active FLOPs per token.
+    \item Which positional encoding method encodes relative token distances via rotational transformations inside $Q$ and $K$?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Explain why decoder-only Transformers use a causal mask $M_{\text{causal}}$ and how RoPE improves long-context generalization.
+    \item Describe the five subsystems wrapping an LLM Brain in a complete agent architecture.
+    \item How do neuro-symbolic architectures combine the strengths of neural LLMs and symbolic solvers? Give two examples.
+    \item Explain the ``Lost in the Middle'' phenomenon and describe two engineering strategies that reduce context-rot in long agent loops.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} Using Equation~\eqref{eq:kv_cache_mem}, compute the FP16 ($b=2$) KV-cache VRAM in gigabytes for a 40-layer model with $n_{\text{kv}} = 8$, $d_{\text{head}} = 128$, and context length $L = 65{,}536$ tokens.
+    \item \textbf{Numerical:} If an unverified agent step succeeds with independent probability $0.90$, compute the probability of error-free completion across a $10$-step chain and across a $20$-step chain. How does step-level verification change this calculation?
+    \item \textbf{Coding:} Extend \texttt{build\_bounded\_prompt} from Section~\ref{sec:tokens_context_windows} so that evicted older turns are compressed into a running 1-line summary string instead of being discarded silently.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Analyze why non-Latin Indian scripts experience higher token-per-word ratios under English-biased BPE tokenizers, and design a bilingual Campus Assistant pipeline that mitigates token inflation.
+    \item Compare proprietary frontier APIs, self-hosted open-weight models, and local SLMs for an Indian hospital triage agent handling sensitive patient records under the DPDP Act~2023.
+    \item Evaluate why delegating exact SQL generation or Python execution to a symbolic verifier eliminates multiplicative compounding errors on 20-step financial workflows.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a complete Neuro-Symbolic Agent Brain for automated university degree-audit verification. Specify the LLM's responsibilities, the symbolic constraint/SQL checker's responsibilities, context-window budget rules, and fallback behavior when inputs are ambiguous.
+    \item Propose a tiered multi-model inference architecture for a $50{,}000$-student state university portal serving Hindi, Telugu, and English queries under a strict GPU budget, justifying KV-cache sizing, SLM routing thresholds, and quantization trade-offs.
+\end{enumerate}
+
+% Unified references for Chapter 4 resolve through references.bib at the end of the textbook.

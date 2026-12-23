@@ -1,0 +1,599 @@
+% =============================================================================
+% chapter14.tex -- Chapter 14: Applications of Agentic AI
+% =============================================================================
+\chapter{Applications of Agentic AI}
+\label{ch:applications_agentic_ai}
+
+\begin{learningobjectives}[Chapter 14 Learning Objectives (\cotag{CO5})]
+\textbf{Prerequisites:} Parts~I--IV (Chapters~1--13: foundations, RAG, MCP, MAS, reliability, and evaluation).\\
+\textbf{Why This Chapter Matters:} Agentic AI creates real societal and economic value only when tailored to domain workflows, regulatory constraints, and local realities. This chapter examines ten major application sectors—including Indian agriculture, public services, and enterprise automation—highlighting both operational designs and domain-specific safeguards.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Identify core agentic workflows across healthcare, education, finance, manufacturing, robotics, cybersecurity, science, smart cities, agriculture, and enterprise BPA.
+    \item \bloomtag{L2}{Understand} Explain why multi-agent architectures outperform rigid Robotic Process Automation (RPA) on unstructured, exception-heavy tasks.
+    \item \bloomtag{L3}{Apply} Map domain constraints (clinical safety, algorithmic collusion, IT/OT limits, multilingual rural UX) to concrete agent designs.
+    \item \bloomtag{L4}{Analyze} Evaluate domain risks and design human-oversight and policy-as-code safeguards for real-world deployments.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Healthcare}
+\label{sec:healthcare_applications}
+
+\index{Healthcare Agents}
+Healthcare combines fragmented Electronic Health Records (EHRs), strict privacy mandates, and zero-tolerance clinical safety requirements. Agentic AI delivers immediate value in two complementary areas:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Administrative \& Revenue Cycle Management (RCM):} Legacy RPA scripts fracture whenever clinical notes vary in phrasing. Multi-agent pipelines parse unstructured physician narratives, verify payer prior-authorization rules via RAG, flag missing documentation before claim submission, and draft appeal letters with human billing sign-off. Paired with standardized \textbf{HL7/FHIR} MCP connectors, agents fetch structured observation codes cleanly rather than brittle screen scraping.
+    \item \textbf{Clinical Triage \& Trial Matching:} Specialized agents combine patient intake text, lab PDFs, and wearable sensor telemetry to assemble structured patient summaries, surface evidence-backed differential considerations grounded in verified clinical guidelines, and screen patient registries against clinical-trial eligibility criteria. Critically, a deterministic Layer-0 safety reflex screens incoming symptoms for life-threatening red flags (acute chest pain, breathing distress, neurological deficits) prior to any generative conversation so emergency escalation never stalls behind intake menus.
+\end{itemize}
+
+Because probabilistic hallucinations can endanger patients, healthcare agents strictly enforce deterministic guideline grounding, patient consent, and clinician-in-the-loop authority (Table~\ref{tab:healthcare_competency}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Tiered Competency Framework for Responsible Agentic AI in Healthcare}
+\label{tab:healthcare_competency}
+\begin{tabularx}{\textwidth}{p{2.8cm}p{3cm}X}
+\toprule
+\textbf{Competency Tier} & \textbf{Focus Area} & \textbf{Core Responsibilities \& Skills} \\
+\midrule
+\textbf{Tier 1: Foundational} & Safe Utilization & Minimum-necessary data access, patient consent checks, privacy guardrails \\
+\addlinespace
+\textbf{Tier 2: Intermediate} & Workflow Integration & Supervising semi-autonomous triage, HITL verification, spotting context hallucinations \\
+\addlinespace
+\textbf{Tier 3: Advanced} & Ethical Governance & Accountability boundaries, regulatory audits, lifecycle update oversight \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Education}
+\label{sec:education_applications}
+
+\index{Education Agents}
+Traditional Intelligent Tutoring Systems (ITS) rely on static decision trees that struggle to adapt to diverse student misconceptions and regional languages. Modern agentic tutors pair learner-knowledge modeling with Socratic dialogue and curriculum-aligned RAG:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Adaptive Knowledge Tracing:} Updates continuous mastery probabilities $P(L_t)$ per syllabus outcome using Bayesian Knowledge Tracing (BKT) or psychometric item-response updates across quizzes and lab submissions, directing review loops cleanly back toward unmastered prerequisite concepts.
+    \item \textbf{Socratic Scaffolding:} Guides students with targeted hints, diagnostic counterexamples, and step check-ins rather than leaking final assignment solutions outright.
+    \item \textbf{Faculty Co-Pilots:} Assists instructors in generating Bloom-tagged question banks, rubric-aligned feedback drafts, and Outcome-Based Education (OBE) CO--PO attainment summaries under human faculty review.
+\end{itemize}
+
+\section{Finance}
+\label{sec:finance_applications}
+
+\index{Finance Agents}
+Financial services require rapid synthesis of filings, market feeds, and compliance rules (Table~\ref{tab:finance_comparison}). Multi-agent advisory stacks divide work across market-monitoring, client risk-profiling, portfolio-rebalancing, and compliance-checking agents.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Traditional Advisory, Single-Agent, and Multi-Agent Financial Systems}
+\label{tab:finance_comparison}
+\begin{tabularx}{\textwidth}{p{2.7cm}p{3cm}p{3.4cm}X}
+\toprule
+\textbf{Feature} & \textbf{Traditional Advisory} & \textbf{Single Algorithmic Agent} & \textbf{Multi-Agent Ecosystem} \\
+\midrule
+\textbf{Decision-Making} & Manual human review & Rigid rule/threshold triggers & Coordinated specialized reasoning \\
+\textbf{Scalability} & Bounded by advisor hours & High, functionally narrow & Scalable across assets \& tasks \\
+\textbf{Adaptation} & Periodic reviews & Retrained on fixed schedule & Continuous contextual monitoring \\
+\textbf{Governance Risk} & Human error & Flash-crash rule loops & Tacit collusion \& IAM privilege drift \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Deploying autonomous pricing or trading agents introduces two major systemic risks: \textbf{tacit algorithmic collusion} (independent RL/LLM pricing agents learning to sustain inflated prices without explicit communication) and \textbf{non-human IAM vulnerabilities}, requiring dynamic credential scoping and hard fiduciary stop-limits.
+
+\section{Manufacturing}
+\label{sec:manufacturing_applications}
+
+\index{Manufacturing Agents}
+\index{Industry 4.0}
+In Industry~4.0 and smart logistics, agentic AI bridges Information Technology (IT) and Operational Technology (OT). Decentralized architectures such as \textbf{Adaptive Agent-Oriented System Control (AAOSC)} distribute sensing, anomaly detection, and job scheduling across edge, fog, and cloud nodes modeled via standardized digital product twins; when an upstream supplier delay or spindle wear alert occurs, machine agents negotiate alternate shop-floor routing dynamically while preserving aggregate energy budgets. To prevent unconstrained optimization from violating physical safety tolerances (\textbf{agentic debt}), \textbf{Policy-as-Code} gates validate every proposed schedule change inside a physics/discrete-event Digital Twin before releasing write commands to live Programmable Logic Controllers (PLCs).
+
+\section{Robotics and Embodied Agents}
+\label{sec:robotics_applications}
+
+\index{Embodied AI}
+\index{Robotics}
+Embodied AI integrates \textbf{Vision-Language-Action (VLA)} models with physical hardware so robots perceive unstructured clutter, interpret natural-language instructions, and synthesize low-level motor trajectories (Figure~\ref{fig:enterprise_ecosystems}). Because generating full high-level VLM plans runs at $1$--$5\text{ Hz}$ while robotic arm servo control demands $200$--$1{,}000\text{ Hz}$ feedback, practical physical agents adopt a dual-frequency hierarchy combining slow deliberative planners with fast reactive kinematics and torque collision limits. At fleet scale, Multi-Robot Task Allocation (MRTA) enables warehouse and inspection robots to negotiate paths and coordinate payloads without single-point bottlenecks, governed by \textbf{Responsible Agentic Robotics} safety envelopes prioritizing human proximity safety.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig12_1.jpg}
+    \caption{Agentic AI Applications Transforming Enterprise and Physical Ecosystems}
+    \label{fig:enterprise_ecosystems}
+\end{figure}
+
+\section{Cybersecurity}
+\label{sec:cybersecurity_applications}
+
+\index{Cybersecurity Agents}
+In Security Operations Centers (SOCs), alert fatigue overwhelms human analysts. Defensive agents ingest SIEM logs, enrich indicators via threat-intel APIs, correlate endpoint traces, draft incident timelines, and propose bounded containment actions (such as isolating a host pending analyst approval). A typical three-agent SOC triage loop splits duties strictly by blast radius: an \emph{Enrichment Agent} holds read-only access to firewall logs and CVE feeds; a \emph{Correlation Critic} links anomalous login bursts to suspicious child processes; and a \emph{Containment Proposer} drafts host-isolation scripts blocked behind Tier~2 analyst sign-off. Because adversaries also weaponize autonomous agents for reconnaissance and adaptive phishing, defensive deployments must enforce zero-trust mediation and signed inter-agent telemetry.
+
+\section{Scientific Research}
+\label{sec:scientific_research_applications}
+
+\index{Scientific Discovery Agents}
+Agentic workflows accelerate literature synthesis, hypothesis formulation, and computational screening. In pharmaceutical and materials pipelines, orchestrators coordinate target-identification, molecular-generation, docking-simulation, and critic agents inside iterative Design--Make--Test--Analyze (DMTA) loops. For scientific literature review, source-grounded RAG agents chunk papers along IMRaD section boundaries, cross-check numerical claims against extracted tables, link every extracted finding to verifiable bibliographic DOIs, and explicitly surface methodological contradictions across studies rather than smoothing over uncertainty.
+
+\section{Smart Cities and Public Services}
+\label{sec:smart_cities_applications}
+
+\index{Smart Cities}
+\index{Public Services}
+Smart cities process continuous telemetry from traffic cameras, air-quality monitors, and power grids across edge--fog--cloud layers. Multi-agent controllers coordinate adaptive traffic signal timing, balance smart-grid renewable supply and battery storage, and automate municipal citizen services---such as routing water-supply, sanitation, or street-light complaints to the right ward engineer with SLA tracking. Geospatial vector deduplication clusters multiple citizen photos reporting the same burst main within $200\text{ m}$ into one prioritized work order, while PII redaction strips citizen telephone numbers prior to third-party LLM categorization.
+
+\section{Agriculture and Rural Services}
+\label{sec:agriculture_rural_services}
+
+\index{Agriculture Agents}
+\index{India!Agriculture \& Rural AI}
+In agrarian economies such as India, over half the workforce depends on agriculture and allied rural livelihoods. Agentic AI unlocks practical impact when engineered for \textbf{multilingual voice interfaces, low bandwidth, and local agronomy grounding}:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Multimodal Crop Disease \& Pest Advisory:} A farmer captures a leaf photo and speaks in Telugu, Hindi, Tamil, or Marathi via \textbf{Bhashini} ASR; a vision classifier + ICAR/state-university RAG agent identifies probable blight, checks local weather forecasts, and recommends calibrated dosage rather than excessive pesticide use.
+    \item \textbf{Mandi Price, Insurance \& Scheme Navigation:} Tool-using agents fetch live e-NAM mandi prices, verify PM-FBY crop-insurance deadlines, and walk citizens through required DigiLocker documents in conversational voice audio.
+    \item \textbf{Edge \& Offline Resilience:} Compact on-device/edge vision models handle initial triage when rural cellular connectivity drops, syncing logs once connectivity resumes.
+\end{itemize}
+
+\begin{indiancontext}[Voice-First Rural Agent Design]
+Text-only English web dashboards rarely reach smallholder farmers. Effective Indian rural agents combine speech-to-text/text-to-speech in regional dialects, short audio replies, WhatsApp/IVR channels, and mandatory human agronomist review before recommending high-cost chemical or financial actions.
+\end{indiancontext}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.5cm,
+    blk/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=2.2cm, minimum height=0.55cm, font=\scriptsize\bfseries, align=center},
+    gate/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=2.1cm, minimum height=0.55cm, font=\scriptsize\bfseries, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    \node[blk] (v) {Telugu / Hindi Voice\\+ Leaf Photo};
+    \node[blk, right=0.55cm of v] (bh) {Bhashini ASR\\+ Vision Triage};
+    \node[gate, right=0.55cm of bh] (rag) {ICAR RAG +\\IMD Weather Tool};
+    \node[blk, right=0.55cm of rag] (tts) {Voice Advisory\\+ Agronomist Gate};
+    \draw[arr] (v) -- (bh); \draw[arr] (bh) -- (rag); \draw[arr] (rag) -- (tts);
+\end{tikzpicture}
+\caption{Voice-First Indian Agricultural Advisory Pipeline Using Bhashini, Crop Vision, and Grounded RAG}
+\label{fig:agri_voice_arch}
+\end{figure}
+
+\section{Business Process Automation and Enterprise Workflows}
+\label{sec:bpa_enterprise_workflows}
+
+\index{Business Process Automation}
+\index{Enterprise Workflows}
+Across back-office operations---IT Service Management (ITSM), HR onboarding, procurement, and finance---agentic workflows replace brittle screen-scraping RPA with API-first \textbf{MCP} orchestration:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{ITSM \& HRSD Triage:} Categorizes employee tickets, retrieves HR policy clauses via RBAC-filtered RAG, resets authorized access, and escalates policy exceptions.
+    \item \textbf{Indian GST \& Invoice Reconciliation:} Parses multi-format vendor PDFs, matches line items against purchase orders and HSN/SAC tax tables deterministically in Python, flags ITC mismatches, and prepares filing summaries for Chartered Accountant sign-off.
+    \item \textbf{Customer Support Escalation:} Resolves routine order tracking autonomously while handing off frustrated customers with a structured conversation brief to human agents.
+\end{itemize}
+
+\begin{goingdeeper}[Sidebar: The Emerging Agent Economy]
+As enterprises deploy specialized external agents across commerce, logistics, and software services, a nascent \textbf{Agent Economy} is emerging: agents discover peer capabilities via A2A Agent Cards, negotiate service terms or micro-payments under enterprise spend caps, and settle transactions over existing digital payment rails (such as UPI/card mandates with cryptographic user authorization). Rather than introducing speculative cryptocurrency layers into every workflow, practical enterprise deployments focus on verifiable \textbf{mandate tokens}, strict spending limits, and auditable provenance logs.
+\end{goingdeeper}
+
+\begin{tryitbox}[Deterministic GST Invoice Line-Item Auditor (Python 3.10+)]
+Demonstrating neuro-symbolic separation: an LLM extracts invoice JSON, while deterministic Python validates HSN tax slabs and line totals before Chartered Accountant sign-off (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic GST HSN/Tax Audit Helper (Tested Python 3.10.9)}]
+HSN_SLABS = {"8471": 18.0, "9983": 18.0, "1006": 0.0}  # Laptops, IT services, Rice
+
+def audit_invoice(items: list[dict]) -> list[str]:
+    flags = []
+    for it in items:
+        expected_rate = HSN_SLABS.get(it["hsn"])
+        if expected_rate is None:
+            flags.append(f"{it['desc']}: Unknown HSN {it['hsn']}")
+        elif it["gst_pct"] != expected_rate:
+            flags.append(f"{it['desc']}: GST {it['gst_pct']}% != {expected_rate}%")
+        calc_tax = round(it["base_inr"] * (it["gst_pct"] / 100.0), 2)
+        if abs(calc_tax - it["tax_inr"]) > 0.05:
+            flags.append(f"{it['desc']}: Tax math mismatch ({it['tax_inr']} vs {calc_tax})")
+    return flags or ["ALL_ITEMS_VALID"]
+
+sample = [
+    {"desc": "Lab Laptops", "hsn": "8471", "base_inr": 100000.0, "gst_pct": 18.0, "tax_inr": 18000.0},
+    {"desc": "Cloud Audit", "hsn": "9983", "base_inr": 20000.0, "gst_pct": 12.0, "tax_inr": 2400.0},
+]
+print("Audit flags:", audit_invoice(sample))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{tryitbox}[Healthcare Subsumption Red-Flag Reflex Gate (Python 3.10+)]
+Demonstrating a deterministic emergency triage gate that intercepts life-threatening symptoms immediately before calling any conversational LLM intake loop (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic Clinical Red-Flag Triage Reflex Filter (Tested Python 3.10.9)}]
+RED_FLAGS = {"chest pain", "shortness of breath", "sudden weakness", "unconscious"}
+
+def triage_gate(symptom_text: str) -> dict:
+    low = symptom_text.lower()
+    hits = [rf for rf in RED_FLAGS if rf in low]
+    if hits:
+        return {"route": "EMERGENCY_ESCALATION", "matched": hits, "llm_bypassed": True}
+    return {"route": "STANDARD_INTAKE_AGENT", "matched": [], "llm_bypassed": False}
+
+print("Case 1:", triage_gate("Mild knee ache for two days"))
+print("Case 2:", triage_gate("Severe chest pain radiating to jaw"))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{casestudybox}[Campus Assistant Agent: Serving Rural \& First-Generation Students]
+\textbf{Scenario:} A state engineering university serves students from rural districts who prefer asking scholarship and hostel fee questions in Telugu or Hindi via voice on low-cost smartphones.\\
+\textbf{Deployment:} Combining the full textbook stack, the university wraps its Campus Assistant with (1) Bhashini speech-to-text/translation, (2) hybrid RAG over state scholarship \& university fee circulars, (3) MCP tools checking student application status, and (4) HITL counselor escalation for fee-waiver appeals.
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 14: Domain Adaptation Brief for Your Capstone]
+Choose one application vertical from Sections~\ref{sec:healthcare_applications}--\ref{sec:bpa_enterprise_workflows} (e.g., Agriculture Advisory, GST Compliance, Municipal Grievances, or Healthcare Triage). Document its domain-specific PEAS table, top 3 failure hazards, Indian regulatory/language needs, and required HITL gates—preparing directly for your Capstone Project.
+\end{miniprojectbox}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Cross-Domain Summary: Tools, Risk Controls, and Evaluation KPIs Across All Ten Verticals}
+\label{tab:ch14_domains_summary}
+\begin{tabularx}{\textwidth}{p{2.5cm}p{3.1cm}p{3.0cm}X}
+\toprule
+\textbf{Domain} & \textbf{Key Tools / Standards} & \textbf{Mandatory Guardrail / HITL} & \textbf{Primary Evaluation KPI} \\
+\midrule
+Healthcare & HL7/FHIR MCP, clinical RAG & Red-flag reflex; no auto-Rx & Emergency recall ($100\%$), zero hallucinated orders \\
+Education & LMS API, syllabus RAG & Hint-only Socratic policy; DPDP & Concept mastery gain \& syllabus faithfulness \\
+Finance & Core banking, RBI/KYC APIs & Transaction caps; OTP/maker-checker & Policy compliance ($\ge 99\%$), zero math drift \\
+Manufacturing & Digital Twin, AAS/OPC-UA & Sim-validation before PLC write & MTBF improvement & zero unsafe actuator commands \\
+Agriculture & Bhashini ASR, IMD weather & Agronomist review for pesticide & Regional dialect comprehension & dosage accuracy \\
+Enterprise BPA & ERP, GST HSN tables, ITSM & Deterministic arithmetic; RBAC & Time-to-resolution & reconciliation precision \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{commonpitfall}[Liability & Automation Overreach in Regulated Verticals]
+Deploying an unverified chatbot wrapper directly into clinical diagnosis, legal tax filing, or autonomous industrial PLC control without HITL accountability or deterministic arithmetic separation violates professional regulations and creates severe liability exposure. Always confine neural agents to drafting, triage, and schema-verified tool retrieval while delegating exact math and final approvals cleanly.
+\end{commonpitfall}
+
+\subsection{Cross-Domain Integration Pattern: Composing Specialized Domain Stacks}
+Across healthcare, finance, agriculture, and municipal governance, successful deployments share one architectural invariant: \textbf{decouple language fluidity from regulated deterministic rules}. In healthcare triage, an LLM conducts empathetic multilingual dialogue while deterministic clinical checklists govern red-flag escalation; in GST compliance, LLMs parse messy vendor layouts while Python arithmetic validates CGST/SGST tax slabs; and in precision agriculture, Bhashini voice recognition feeds verified ICAR agronomic tables rather than generating uncalibrated pesticide ratios from parametric weights. Treating the foundation model as an orchestrator over typed domain validators makes Agentic AI practical even in low-error-tolerance regulated industries.
+
+\section{Vertical Design Patterns: EdTech BKT, FinTech Maker--Checker, and Scientific DMTA}
+\label{sec:domain_deep_patterns_ch14}
+
+Examining concrete control loops across domains illustrates why real deployments pair domain-specific mathematical models with bounded LLM orchestration:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Education Bayesian Knowledge Tracing (BKT):} Rather than guessing whether a student mastered Bellman equations, a tutoring agent updates latent mastery probability $P(L_t)$ deterministically after each graded exercise using slip ($P_S$) and guess ($P_G$) rates before prompting the Socratic generator to advance difficulty.
+    \item \textbf{Financial Maker--Checker Isolation:} In Indian wealth-advisory and corporate treasury bots, a Proposer Agent drafts portfolio adjustments strictly under risk mandates, while an independent deterministic Policy Engine verifies SEBI exposure rules, transaction caps, and OTP confirmation prior to execution—eliminating both math hallucinations and rogue unauthorized trades.
+    \item \textbf{Scientific DMTA (Design--Make--Test--Analyze):} Literature synthesis agents cross-reference experimental protocols across retrieved DOIs, automatically isolating conflicting baseline numbers inside structured provenance tables so human researchers verify laboratory safety tolerances directly.
+\end{itemize}
+
+\begin{tryitbox}[Bayesian Knowledge Tracing Mastery Updater for Socratic Agents (Python 3.10+)]
+Updating student concept mastery deterministically inside an educational tutoring loop before selecting the next scaffolded curriculum hint (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={BKT Student Mastery Probability Updater (Tested Python 3.10.9)}]
+def bkt_update(p_known: float, correct: bool, p_slip: float = 0.1,
+               p_guess: float = 0.2, p_learn: float = 0.15) -> float:
+    if correct:
+        p_obs = (p_known * (1 - p_slip)) / (p_known * (1 - p_slip) + (1 - p_known) * p_guess)
+    else:
+        p_obs = (p_known * p_slip) / (p_known * p_slip + (1 - p_known) * (1 - p_guess))
+    return round(p_obs + (1 - p_obs) * p_learn, 3)
+
+p = 0.35
+print("After 1st correct:", bkt_update(p, True), "| If missed:", bkt_update(p, False))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Expanded Indian Public-Sector & Industrial Agent Blueprints}
+\label{sec:indian_public_blueprints_ch14}
+
+Examining how four Indian public-interest deployments combine components from Parts~I--IV highlights practical engineering patterns adaptable directly to final-year Capstone builds:
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Voice-First Rural Agriculture & Kisan Advisory:} Combines \textbf{Bhashini} ASR for Telugu/Hindi dialect recognition with a compact edge Vision CNN screening leaf blight, paired with ICAR/state-university extension RAG and live IMD rainfall MCP feeds. Whenever weather forecasts show rain within 6~hours, a deterministic rule overrides spraying recommendations automatically and flags local Krishi Vigyan Kendra agronomists before advising pesticide chemicals.
+    \item \textbf{Municipal Ward SLA & Flood Dispatch Twin:} Citizen complaints arriving over WhatsApp/web pass through PII scrubbing, geospatial cosine clustering (merging duplicate broken-streetlight notices within $200\text{ m}$), and safety-reflex escalation (live fallen power lines routed immediately to Priority~1 field engineers), backed by simulated stormwater drainage Digital Twins during monsoon alerts.
+    \item \textbf{MSME GST & Input Tax Credit (ITC) Audit:} Uses layout-preserving PDF parsers to convert mixed vendor invoices into typed Pydantic records, queries SQLite HSN/SAC tax tables over read-only MCP connectors, and runs deterministic Python tax arithmetic verification prior to Chartered Accountant Level~2 sign-off.
+    \item \textbf{Smart-Grid Microgrid Prosumer Negotiation:} Local battery/solar edge controllers negotiate real-time feeder load balancing via Stackelberg pricing schedules constrained deterministically by Policy-as-Code voltage/frequency interlocks so market bids can never destabilize substation transformers.
+\end{enumerate}
+
+\section{Domain Engineering Blueprints: From Concept to System Topology}
+\label{sec:ch14_domain_blueprints}
+
+Across diverse sectors, successful agentic deployments never drop a naked LLM directly onto raw enterprise databases. Instead, domain engineers sandwich probabilistic reasoning between typed protocol adapters on the input side and hard-coded regulatory or physical safety interlocks on the output side. The following four end-to-end engineering blueprints illustrate how domain constraints reshape agent topology.
+
+\subsection{Healthcare: HL7 FHIR Triage with Deterministic Red-Flag Escalation}
+\label{sec:ch14_healthcare_fhir}
+In hospital outpatient clinics and India's Ayushman Bharat Digital Mission (ABDM) ecosystem, patient data exchanges follow HL7 FHIR (\textit{Fast Healthcare Interoperability Resources}) JSON schemas (\texttt{Patient}, \texttt{Observation}, \texttt{Condition}). A clinical intake agent operates under strict non-diagnostic boundaries:
+\begin{enumerate}
+    \item \textbf{Deterministic Pre-LLM Vital Gate:} Before any LLM generates questions, a symbolic rule engine checks measured vitals. If $\text{SpO}_2 < 90\%$, systolic $\text{BP} < 90\text{ mmHg}$, or reported chest pain triggers an acute flag, the agent short-circuits reasoning immediately and dispatches a priority alert to the emergency nurse station.
+    \item \textbf{Guideline-Grounded Intake & Summary:} For non-emergent visits, the agent retrieves approved clinical protocols, extracts structured FHIR \texttt{Observation} drafts, and produces a cited one-page physician handoff brief---never a patient-facing prescription.
+    \item \textbf{Revenue Cycle Management (RCM) Pre-Authorisation:} Back-office claims agents match ICD-10 diagnostic codes against insurer policy PDFs, flagging missing lab proofs before submission so claim denials drop cleanly without touching clinical care.
+\end{enumerate}
+
+\subsection{Education: Outcome-Based Attainment (CO--PO) and Integrity-Safe Tutoring}
+\label{sec:ch14_obe_edu}
+Indian engineering programmes accredited by NBA/NAAC track Quantitative Course Outcome (CO) to Programme Outcome (PO) attainment. Suppose a faculty agent audits four COs mapped with weights $[3, 2, 3, 1]$ toward $\text{PO}_1$ (\textit{Engineering Knowledge}), achieving raw cohort attainment scores $[2.80, 2.40, 2.95, 1.90]$ on a $3.0$ scale. Weighted attainment computes deterministically:
+\[
+\text{PO}_1 = \frac{3(2.80) + 2(2.40) + 3(2.95) + 1(1.90)}{3 + 2 + 3 + 1} = \frac{8.40 + 4.80 + 8.85 + 1.90}{9} = \frac{23.95}{9} = \mathbf{2.66}.
+\]
+The LLM agent is confined to synthesising remedial quiz plans and mapping student misunderstandings to specific textbook chapters, while deterministic scripts compute exact weighted grades so no hallucinated arithmetic enters university transcripts. Simultaneously, Socratic tutoring agents refuse to emit direct assignment solutions, instead asking scaffolded hint questions calibrated to the student's current mastery estimate.
+
+\subsection{Finance & GST: Maker--Checker Controls and Tax Reconciliation}
+\label{sec:ch14_finance_gst}
+In Banking, Financial Services, and Insurance (BFSI) operating under RBI and SEBI audit mandates, every ledger mutation passes through a two-agent \textit{Maker--Checker} pipeline:
+\begin{itemize}
+    \item \textbf{Maker Agent:} Reads incoming vendor PDFs, matches Harmonised System of Nomenclature (HSN) tax slabs ($5\%, 12\%, 18\%, 28\%$), reconciles totals against portal GSTR-2B feeds within an institutional tolerance (e.g., $\pm\text{Rs.\,}10$), and generates an unsigned payment voucher.
+    \item \textbf{Checker Agent \& Human Sign-Off:} Independently recomputes totals in Python, verifies vendor KYC status against an allowlist, logs an immutable SHA-256 hash into append-only storage, and queues high-value disbursements for OTP-verified human CFO sign-off.
+\end{itemize}
+
+\subsection{Robotics, Manufacturing, and Scientific DMTA Loops}
+\label{sec:ch14_robotics_dmta}
+Embodied industrial systems resolve the speed gap between language reasoning and physical safety via a strict frequency split:
+\begin{itemize}
+    \item \textbf{Dual-Frequency VLA Control ($2\text{ Hz}$ vs.\ $100\text{ Hz}$):} A Vision--Language--Action (VLA) planner updates high-level semantic waypoints at $1$--$2\text{ Hz}$ (``pick defective PCB from Bin B''), whereas an inner PLC kinematic controller enforces joint torque limits, emergency-stop interlocks, and inverse kinematics at $100\text{ Hz}$--$1000\text{ Hz}$. An LLM latency spike freezes waypoint updates gracefully without dropping motor stabilisation.
+    \item \textbf{SOC Cybersecurity vs.\ Scientific DMTA:} In a Security Operations Centre (SOC), a 3-agent triad (Alert Deduplicator $\rightarrow$ Threat-Intel Correlator $\rightarrow$ Containment Proposer) speeds triage tenfold while gating firewall bans behind analyst click-approval. Analogously, automated laboratories execute \textit{Design--Make--Test--Analyze} (DMTA) cycles where Bayesian experimental design proposes safe reaction temperatures checked against thermodynamic bounds before liquid-handling robots execute synthesis.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Hard-coded deterministic safety interlocks required across high-stakes verticals.}
+\label{tab:ch14_domain_interlocks}
+\begin{tabular}{@{}p{2.6cm}p{4.3cm}p{4.1cm}p{3.6cm}@{}}
+\toprule
+\textbf{Domain} & \textbf{LLM Agent Authority} & \textbf{Deterministic Hard Gate} & \textbf{Audit Requirement} \\ \midrule
+Healthcare (ABDM) & Draft symptom summary \& FHIR JSON & Vital-sign red-flag bypass; no dosing edits & Physician sign-off + timestamped log \\
+Education (NBA/OBE) & Socratic hints \& gap diagnosis & Exact Python rubric + weighted CO--PO script & Immutable semester grade ledger \\
+Finance / GST & Invoice OCR + GSTR-2B matching & Penny-exact Python balance check + KYC list & WORM trail + Maker--Checker OTP \\
+Manufacturing & Shift anomaly triage \& maintenance brief & PLC torque/envelope limits at $100\text{ Hz}$ & ISO functional safety interlock log \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{tryitbox}[Domain-Hardened Vertical Checks: Clinical Red-Flag, CO--PO, and GST Gate]
+This multi-domain helper script demonstrates how deterministic Python validators sit directly downstream of agent extraction across Healthcare, Education, and GST Finance workflows.
+\begin{lstlisting}[language=Python]
+def triage_gate(spo2_pct, sys_bp, symptoms):
+    if spo2_pct < 90 or sys_bp < 90 or "chest_pain" in symptoms:
+        return "ESCALATE_IMMEDIATE_EMERGENCY_NURSE"
+    return "ROUTE_TO_STANDARD_LLM_INTAKE"
+
+def compute_po_attainment(scores, weights):
+    total_w = sum(weights)
+    return round(sum(s * w for s, w in zip(scores, weights)) / total_w, 2)
+
+def gst_tolerance_check(invoice_tax, gstr2b_tax, max_diff=10.0):
+    diff = abs(invoice_tax - gstr2b_tax)
+    status = "AUTO_MATCHED" if diff <= max_diff else "QUEUE_MAKER_CHECKER_REVIEW"
+    return status, round(diff, 2)
+
+print("Patient A:", triage_gate(88, 118, ["fatigue"]))
+print("Patient B:", triage_gate(98, 120, ["mild_cough"]))
+print("NBA PO1  :", compute_po_attainment([2.80, 2.40, 2.95, 1.90], [3, 2, 3, 1]))
+print("GST Check:", gst_tolerance_check(18450.0, 18495.0))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{End-to-End Sectoral Case Studies and Indian Public-Scale Blueprints}
+\label{sec:ch14_sectoral_walkthroughs}
+
+Abstract architecture diagrams become memorable only when traced across concrete domain records. This section follows four real-world workflows step by step—highlighting the exact sensor or user input, tool integrations, deterministic guardrails, and institutional failure lessons learned in production deployments.
+
+\subsection{Case Study 1: Multilingual Krishi Advisory Agent for Smallholder Farmers}
+Consider a marginal paddy cultivator in rural Andhra Pradesh speaking a 12-second voice message in Telugu: \textit{``Last night rains submerged half my Samba Mahsuri plot and yellow tips are appearing on lower leaves—should I spray urea this evening?''} Sending raw transcribed text straight to a generalist LLM risks dangerous chemical over-application during waterlogging. An engineering-grade \textbf{Krishi Advisory Multi-Agent System} coordinates four strictly bounded steps:
+\begin{enumerate}
+    \item \textbf{ASR + Dialect Normalisation:} A multilingual speech encoder transcribes regional dialect into structured intent alongside confidence scores; low-confidence acoustic segments trigger a polite regional audio clarification rather than guessing chemical names.
+    \item \textbf{Geo-Soil \& Weather Grounding (Tool Calls):} Using the farmer's registered Soil Health Card ID and village GIS centroid, the Agronomist Worker fetches current Nitrogen--Phosphorus--Potassium (NPK) baselines and calls the IMD 72-hour rainfall API showing $48\text{ mm}$ additional downpour expected tonight.
+    \item \textbf{ICAR Package-of-Practices RAG + Agronomic Guardrail:} Retrieved university extension manuals flag that surface urea broadcast ahead of heavy rain washes directly into runoff waterways, wasting capital and compounding leaf sheath rot. A hard rule blocks spray recommendations exceeding state extension thresholds.
+    \item \textbf{Actionable Vernacular Output:} The agent synthesises a clear, three-bullet Telugu voice reply advising standing-water drainage first, deferring fertiliser top-dressing for 72 hours, and scheduling inspection with the local Rythu Bharosa Kendra (RBK) officer if stem lesions appear.
+\end{enumerate}
+
+\subsection{Case Study 2: Municipal Civic Grievance Clustering and SLA Escalation}
+Urban local bodies receive thousands of daily citizen complaints covering blocked stormwater drains, non-functional streetlights, and broken water mains. Traditional keyword ticketing routes overlapping ward reports to disconnected contractors. A \textbf{Municipal Dispatch Agent} prevents duplicate field dispatches cleanly:
+\begin{enumerate}
+    \item \textbf{Multimodal Ingestion:} A citizen uploads a smartphone image tagged with GPS coordinates $(17.3850^\circ\text{ N}, 78.4867^\circ\text{ E})$ and short text: \textit{``Water overflowing near main road bus stop.''} A Vision--Language extractor identifies broken pipe seepage rather than monsoon stagnation.
+    \item \textbf{Spatial--Temporal Deduplication:} Before creating a fresh work order, the Deduplicator queries tickets filed within a $150\text{ m}$ radial geofence over the past $6$ hours, locating an open ticket \texttt{GHMC-2026-8841}. Rather than dispatching a second crew, the agent appends the citizen's photo as corroborating evidence and elevates priority weight by $+1$.
+    \item \textbf{SLA Watchdog Escalation:} Deterministic policy timers monitor repair progress; if a potable-water leak remains unresolved past the 24-hour citizen charter SLA, the Escalation Worker automatically alerts the Ward Executive Engineer with full photo audit evidence.
+\end{enumerate}
+
+\subsection{Case Study 3: Worked GST Input Tax Credit (ITC) Audit Reconciliation}
+Under India's Goods and Services Tax framework, claiming ineligible Input Tax Credit triggers statutory interest penalties. Finance teams automate monthly reconciliation across vendor invoices and portal GSTR-2B auto-drafted statements using deterministic Python verification rules downstream of OCR extraction. Table~\ref{tab:ch14_gst_worked} walks through three sample invoices audited by the Compliance Checker Agent.
+
+\begin{table}[htbp]
+\centering
+\caption{Three-invoice worked GST reconciliation showing agent classification and Maker--Checker actions.}
+\label{tab:ch14_gst_worked}
+\begin{tabular}{@{}p{2.2cm}p{2.2cm}p{2.2cm}p{2.4cm}p{2.6cm}p{3.0cm}@{}}
+\toprule
+\textbf{Invoice ID} & \textbf{HSN / Category} & \textbf{Book Tax (Rs.)} & \textbf{GSTR-2B (Rs.)} & \textbf{Section 17(5) Block?} & \textbf{Agent Verdict} \\ \midrule
+INV-401 & 8471 / Lab Servers & 36{,}000 & 36{,}000 & No & Auto-approve eligible ITC \\
+INV-402 & 9963 / Team Lunch & 4{,}500 & 4{,}500 & Yes (Food/Beverage) & Flag blocked credit; disallow ITC \\
+INV-403 & 9983 / Cloud SaaS & 18{,}000 & 14{,}400 & No & Hold Rs.\,3{,}600 excess; notify vendor \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Case Study 4: Academic Research Synthesis Without Fabricated DOIs}
+Postgraduate researchers using general chat interfaces often suffer from convincing ghost citations blending real author surnames with invented journal volumes. A \textbf{Research Literature Assistant} enforces a strict \emph{No-Verify, No-Cite} contract: every extracted paper claim must map to an immutable Crossref or Semantic Scholar JSON response holding verified paper title, publication year, and DOI. Whenever an unverified citation is detected in a draft literature review table, a Verification Worker either queries live scholarly indexes or strips the ungrounded reference cleanly and alerts the scholar with an explicit gap marker.
+
+\section{Why Domain Agents Fail in Production: Cross-Sector Engineering Lessons}
+\label{sec:ch14_domain_failures}
+
+Synthesising field failures across healthcare, agritech, finance, and civic deployments reveals four recurring root causes that rarely appear in academic benchmark papers:
+\begin{itemize}
+    \item \textbf{Silent Schema Drift in Legacy Connectors:} A municipal GIS API or university ERP portal renames a JSON field from \texttt{wardNo} to \texttt{ward\_id} overnight without notice. Unless agents validate external tool responses strictly at ingress and emit explicit schema-mismatch telemetry, planners silently treat missing integers as zero!
+    \item \textbf{Unverified Arithmetic Inside Narrative Prose:} Asking an LLM to sum fifteen GST tax rows directly in text leads to subtle rounding drift ($0.02\%$ errors that fail statutory audits). Always offload numeric aggregation, date differences, and unit conversions to deterministic calculator or SQL subroutines.
+    \item \textbf{Mismatch Between Lab Data and Dirty Field Inputs:} Scanned vendor receipts contain skewed stamps, bilingual handwriting, and stapled corner shadows. Robust IDP pipelines combine confidence thresholds with structured human-exception queues whenever OCR legibility falls below $85\%$.
+    \item \textbf{Missing Organisational Accountability Loops:} Deploying an autonomous workflow without assigning a named human operational owner guarantees stale vector stores within six months as tax slabs, clinical guidelines, or course syllabi evolve.
+\end{itemize}
+
+\begin{tryitbox}[Civic Complaint Spatial Deduplication and GST Section 17(5) Validator]
+This script combines Haversine spatial ticket clustering for municipal complaint triage alongside deterministic GST Input Tax Credit verification enforcing Section 17(5) blocked-category rules.
+\begin{lstlisting}[language=Python]
+import math
+
+def haversine_meters(lat1, lon1, lat2, lon2):
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return round(2 * r * math.asin(math.sqrt(a)), 1)
+
+def audit_gst_invoice(hsn, book_tax, gstr2b_tax, tol=10.0):
+    blocked_hsn = {"9963", "8703"}  # food catering & non-exempt passenger vehicles
+    if hsn in blocked_hsn:
+        return "DISALLOW_SEC_17_5", 0.0
+    diff = abs(book_tax - gstr2b_tax)
+    if diff <= tol:
+        return "APPROVE_ITC", book_tax
+    return "HOLD_VARIANCE", min(book_tax, gstr2b_tax)
+
+dist = haversine_meters(17.3850, 78.4867, 17.3856, 78.4871)
+print(f"Ticket distance={dist}m -> {'MERGE_EXISTING' if dist < 150 else 'NEW_TICKET'}")
+print("INV-401 (8471):", audit_gst_invoice("8471", 36000, 36000))
+print("INV-402 (9963):", audit_gst_invoice("9963", 4500, 4500))
+print("INV-403 (9983):", audit_gst_invoice("9983", 18000, 14400))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Extended Multi-Domain Orchestrations: Career, Smart Grid, and Legal Aid}
+\label{sec:ch14_extended_orchestrations}
+
+Beyond single-department bots, mature enterprise ecosystems deploy multi-step cross-functional orchestrators combining unstructured document reasoning with deterministic engineering simulators. Three additional blueprints illustrate this transition clearly.
+
+\subsection{Campus-Wide Autonomous Career \& Internship Orchestrator}
+Graduating students manually filter dozens of campus placement portals, tailor resumes per role, track pre-placement talk attendance, and prepare coding rounds across tight two-day windows. An integrated Placement Orchestrator coordinates four specialist nodes safely:
+\begin{enumerate}
+    \item \textbf{Job Description Normaliser:} Parses company PDF notices into mandatory CGPA thresholds, active backlog caps, branch eligibility sets, and core skill tags.
+    \item \textbf{Student Profile Matcher \& Skill-Gap Diagnostician:} Queries student academic records (never altering grades) and identifies missing competencies—for example, highlighting that a target Embedded Systems role seeks RTOS interrupt debugging absent from the student's current project portfolio.
+    \item \textbf{Structured Mock-Interview Coach:} Runs timed conversational technical rounds graded against company-specific rubrics without sharing private student practice scores with visiting recruiters.
+    \item \textbf{Training \& Placement (T\&P) Officer Sign-Off:} Compiles verified eligible candidate lists for bulk offer workflows only after faculty officer double-confirmation.
+\end{enumerate}
+
+\subsection{Smart-Campus Microgrid \& Hostel Energy Dispatch Agent}
+University campuses housing hostels, research supercomputers, and rooftop solar arrays face punitive industrial Time-of-Use peak electricity tariffs between 18:00 and 22:00. A predictive \textbf{Microgrid Dispatch Agent} queries 24-hour cloud-cover weather APIs, predicts daytime solar generation against lecture-hall AC load schedules, charges campus Lithium--Ferro--Phosphate (LFP) battery banks during surplus noon solar hours, and pre-cools academic auditoriums before peak tariff blocks begin—while keeping hard PLC inverter frequency and State-of-Charge safety bounds ($20\% \le \text{SoC} \le 95\%$) enforced strictly outside LLM weights.
+
+\subsection{Bilingual Citizen Legal-Aid Petition Drafting Assistant}
+At District Legal Services Authority (DLSA) helpdesks, paralegal volunteers translate citizens' verbal tenancy, wage, or consumer-forum complaints into structured court filings. A \textbf{Drafting-Only Legal Aid Agent} retrieves applicable statutory formats, flags missing documentary proofs (rent receipts, postal notices), and prepares editable bilingual summaries. Crucially, system policy strictly prohibits predicting judicial verdicts or impersonating licensed advocates: every generated draft stamps a prominent \emph{``For Paralegal Review Only --- Not Legal Advice''} footer requiring human counsel sign-off.
+
+\begin{tryitbox}[Smart-Campus Solar Microgrid Tariff & Battery Dispatch Optimiser]
+Run this rule-bounded energy dispatcher demonstrating how daytime solar forecasts and peak-evening tariff tiers coordinate safe LFP battery charging/discharging within strict state-of-charge limits.
+\begin{lstlisting}[language=Python]
+def dispatch_microgrid(solar_kw, load_kw, soc_pct, hour):
+    is_peak_tariff = 18 <= hour <= 22
+    net_kw = solar_kw - load_kw
+    if net_kw > 0 and soc_pct < 95:
+        charge_kw = round(min(net_kw, 100.0), 1)
+        return f"CHARGE_BATTERY {charge_kw} kW (surplus solar stored)"
+    if is_peak_tariff and net_kw < 0 and soc_pct > 20:
+        discharge_kw = round(min(abs(net_kw), 120.0), 1)
+        return f"DISCHARGE_BATTERY {discharge_kw} kW (peak tariff shaving)"
+    return "GRID_SYNC_IDLE (maintain safety reserve bounds)"
+
+print("12:00 Noon :", dispatch_microgrid(solar_kw=240, load_kw=165, soc_pct=55, hour=12))
+print("19:30 Peak :", dispatch_microgrid(solar_kw=0, load_kw=190, soc_pct=78, hour=19))
+print("21:00 Low  :", dispatch_microgrid(solar_kw=0, load_kw=140, soc_pct=19, hour=21))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Integrating Agents with India's Digital Public Infrastructure (DPI)}
+\label{sec:ch14_dpi_blueprints}
+
+Distinct from monolithic proprietary ecosystems, India's population-scale \textbf{Digital Public Infrastructure (DPI)} offers open, consent-driven protocol rails enabling lightweight university and civic startups to deliver trustworthy services cleanly:
+\begin{itemize}
+    \item \textbf{DigiLocker Verifiable Document Pull:} Instead of forcing scholarship agents to OCR blurry phone uploads prone to tampering, agents request cryptographically signed academic marksheets or caste/income XML credentials directly via user-approved DigiLocker consent tokens.
+    \item \textbf{Bhashini Speech Translation Mesh:} Conversational agricultural, health, and municipal agents stream rural voice queries cleanly through Bhashini ASR endpoints into structured regional JSON intent while preserving vernacular accessibility without building custom speech models from scratch.
+    \item \textbf{UPI Intent Confirmation Boundaries:} In utility bill, library fine, or hostel fee workflows, autonomous agents \textit{never} store bank credentials or auto-debit accounts directly; instead they construct verified UPI payment intent links handed safely back to the citizen's authenticated mobile app for PIN-protected human sign-off.
+\end{itemize}
+
+\section{Worked Industrial ROI Case: Predictive Maintenance Digital Twin}
+\label{sec:ch14_manufacturing_roi}
+
+Consider a medium-sized automotive component plant operating $40$ CNC milling centres where unplanned spindle bearing seizures cost $\text{Rs.\,}1{,}80{,}000$ per stoppage hour in idle line time and scrapped casings. A \textbf{Manufacturing Maintenance Agent} integrates three clean layers:
+\begin{enumerate}
+    \item \textbf{Continuous Telemetry Watchdog (Deterministic DSP):} Edge accelerometers compute vibration Fast Fourier Transform (FFT) RMS energy continuously at $1\text{ kHz}$; only threshold excursions ($> 4.5\text{ mm/s}$) wake the LLM maintenance planner.
+    \item \textbf{Manual RAG + Parts Inventory Check:} The agent queries OEM spindle service manuals for fault code signatures, confirms replacement ceramic bearings exist inside warehouse SAP inventory via read-only API, and drafts a provisional off-shift work order.
+    \item \textbf{Human Plant Engineer Lockout Sign-Off:} No PLC feed override or machine halt triggers autonomously; the shift engineer reviews cited FFT plots alongside parts allocation and clicks confirm cleanly in under $60\text{ s}$.
+\end{enumerate}
+Catching just $6$ incipient spindle failures ahead of unplanned daytime seizure saves $6 \times 3\text{ h} \times \text{Rs.\,}1.8\text{ L} = \text{Rs.\,}32.4\text{ Lakhs}$ annually against under $\text{Rs.\,}1.5\text{ Lakhs}$ annual inference + integration upkeep.
+
+\section{Multi-Agent Customer Support Dispute \& Refund Escalation Trace}
+\label{sec:ch14_support_mas_trace}
+
+In retail fintech and university fee portals alike, customer support agents fail catastrophically when left free to improvise refund promises in empathetic prose. Following $\tau$-bench reliability design principles \cite{yao2024taubench}, a production \textbf{Support Dispute Multi-Agent System} decomposes resolution safely across four deterministic checks:
+\begin{enumerate}
+    \item \textbf{Order & Receipt Reconciliation Worker:} Queries transactional DB state verifying settlement status, timestamp age, and whether duplicate payment gateways charged twice for one hostel/exam receipt.
+    \item \textbf{Policy Rule Verifier:} Evaluates hard statutory windows (e.g., library security deposit claim valid only after zero-dues clearance certificate upload) via symbolic code rather than guessing prose terms.
+    \item \textbf{Frustration & SLA Sentiment Escalator:} Flags angry repeated tickets directly onto live human supervisor queues rather than forcing frustrated citizens through circular scripted apologies.
+    \item \textbf{Idempotent Refund Disburser:} Dispatches gateway refund calls stamped with unique transaction keys within pre-authorised caps ($\le \text{Rs.\,}2{,}500$ autonomous; $> \text{Rs.\,}2{,}500$ queued for Maker--Checker human approval).
+\end{enumerate}
+
+\section{Cross-Vertical Operational Standards: Logistics, Public Tenders, and Libraries}
+\label{sec:ch14_cross_vertical_standards}
+
+Beyond core Healthcare, Education, and FinTech workflows, public administration and enterprise operations increasingly adopt specialised autonomous workflows bounded by clear service-level invariants. Table~\ref{tab:ch14_additional_verticals} documents three emerging Indian institutional domains—highlighting why explainable audit trails and deterministic human veto controls govern real-world trust far more than raw model parameter counts.
+
+\begin{table}[htbp]
+\centering
+\caption{Design architecture and non-negotiable safety boundaries across emerging enterprise verticals.}
+\label{tab:ch14_additional_verticals}
+\begin{tabular}{@{}p{2.7cm}p{3.6cm}p{4.0cm}p{4.0cm}@{}}
+\toprule
+\textbf{Institutional Domain} & \textbf{Primary Agent Task} & \textbf{Required Determinism Check} & \textbf{Human Override Protocol} \\ \midrule
+Public E-Tendering & Bid compliance checklist vs.\ GFR rules; flag missing EMD proofs & Strict symbolic check on tender validity dates, GSTIN, \& turnover bounds & Procurement Officer reviews flagged discrepancies; LLM never disqualifies bids alone \\
+Fleet \& Cold-Chain Logistics & Dynamic route re-planning around traffic, toll closures, \& truck bay windows & Hard Haversine ETA + driver statutory rest-hour limits validated in Python & Fleet Dispatcher confirms revised route pushing SMS manifest cleanly \\
+Digital University Library & Cross-corpus thesis search, MARC21 tagging, \& inter-library loan routing & Verified ISBN / DOI resolver validates all bibliographic records externally & Subject Librarian validates rare manuscript requests prior to external dispatch \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{goingdeeper}[Designing Every Domain Agent Around Reversible Provisional Drafts]
+Notice the golden unifying principle linking Hospital Triage, Tax Reconciliation, Public E-Tendering, and Campus Placement alike: configure autonomous agents to generate \emph{verifiable provisional drafts} (FHIR drafts, GSTR spreadsheets, shortfall audit memos) rather than irreversible final commits, turning human experts from fatigued data-entry clerks into decisive high-leverage reviewers.
+\end{goingdeeper}
+
+\section{Summary}
+\label{sec:summary_ch14}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Agentic AI replaces brittle RPA across \textbf{healthcare}, \textbf{education}, \textbf{finance}, \textbf{manufacturing}, \textbf{robotics}, \textbf{cybersecurity}, \textbf{science}, \textbf{smart cities}, \textbf{agriculture}, and \textbf{enterprise BPA}.
+    \item Safety-critical domains (healthcare, finance, manufacturing, robotics) require strict grounding, non-human IAM, Policy-as-Code bounds, and human oversight.
+    \item \textbf{Agriculture and rural services} in India highlight the importance of multimodal leaf/sensor inputs, regional-language voice via Bhashini, and offline resilience.
+    \item \textbf{Enterprise BPA} applies MCP + deterministic verification to ITSM, HR, customer support, and GST reconciliation, while the \textbf{Agent Economy} relies on scoped mandates and verifiable audit trails.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Healthcare RCM, Adaptive Tutoring, Algorithmic Collusion, AAOSC, Embodied AI, SOC Automation, Scientific Agents, Smart Cities, Agriculture Advisory, Business Process Automation, Agent Economy.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Why do agentic systems outperform legacy RPA on unstructured clinical prior-authorization workflows?
+    \item What is ``tacit algorithmic collusion'' in multi-agent financial pricing?
+    \item Name two technical requirements unique to rural Indian agricultural advisory agents compared to urban SaaS agents.
+    \item What role does Policy-as-Code play in manufacturing AAOSC deployments?
+    \item Give one example of how an enterprise GST reconciliation agent separates LLM extraction from deterministic arithmetic.
+    \item Which Indian digital mission enables speech-to-speech multilingual interfaces across 22 scheduled languages?
+    \item Fill in the blank: In robotics, \underline{\hspace{2.5cm}} models fuse camera perception, language instructions, and continuous actuator control inside one architecture.
+    \item Why must SOC security triage agents default to read-only containment or HITL approval before blocking enterprise IP ranges?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare traditional Intelligent Tutoring Systems (ITS) with modern LLM-driven agentic tutors.
+    \item Explain the three tiers of healthcare AI competency (Table~\ref{tab:healthcare_competency}) with concrete duties for a clinical triage deployment.
+    \item Describe how an AI-driven SOC agent handles alert triage safely without triggering destructive false-positive outages.
+    \item Contrast robotic RPA screen scraping against MCP-based API orchestration inside Enterprise Business Process Automation.
+\end{enumerate}
+
+\noindent\textbf{Set C: Practical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Write a Python validator for a GST Invoice Agent that parses JSON line items (\texttt{qty}, \texttt{unit\_price}, \texttt{gst\_rate}), verifies totals deterministically, and flags tax-rate mismatches against a reference HSN dictionary.
+    \item Implement a simple priority-scoring router for a Municipal Complaint Agent that classifies citizen complaints (\texttt{water}, \texttt{road}, \texttt{power}, \texttt{emergency}) and routes emergencies immediately to an alert queue.
+    \item Extend \texttt{audit\_invoice} in Section~\ref{sec:bpa_enterprise_workflows} to compute total CGST ($50\%$) and SGST ($50\%$) breakdown per intra-state line item and emit a Chartered Accountant summary dictionary.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a voice-first Agricultural Advisory Agent for Andhra Pradesh farmers supporting Telugu voice input, leaf-image disease classification, RAG over ICAR advisories, and offline SMS fallback.
+    \item Analyze the governance and IAM risks of deploying autonomous wealth-rebalancing agents in regulated Indian financial markets.
+    \item Design an ABDM-compliant Healthcare Appointment & Clinical Intake Agent separating red-flag reflex rules, clinical RAG, PII masking, and doctor sign-off.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Critically evaluate where Agentic AI delivers genuine ROI in Enterprise BPA versus where deterministic software APIs remain superior. Design a complete hybrid architecture for a 10{,}000-employee enterprise helpdesk covering ITSM, HR, and finance approvals.
+    \item Architect an end-to-end Smart-City Municipal Grievance & Emergency Dispatch Multi-Agent System handling voice complaints, geospatial deduplication, SLA escalation timers, and Digital Twin flood-sensor feeds.
+\end{enumerate}
+
+% Unified references for Chapter 14 resolve through references.bib at the end of the textbook.

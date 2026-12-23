@@ -1,0 +1,243 @@
+% =============================================================================
+% preamble.tex -- Shared Packages, Pedagogical Environments, and Macros
+% Companion to agenticbook.cls (preserved untouched from original package)
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+% Additional Standard CTAN Packages
+% -----------------------------------------------------------------------------
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{imakeidx}
+\usepackage{cite}
+\usepackage{pifont}
+
+\makeindex[columns=2, title=Index, intoc]
+
+% Breakable tcolorbox library for multi-page boxes (code, labs, algorithms)
+\tcbuselibrary{breakable,skins}
+
+% -----------------------------------------------------------------------------
+% Extended Colour Palette
+% -----------------------------------------------------------------------------
+\definecolor{keyconceptbg}{RGB}{238, 246, 255}
+\definecolor{keyconceptframe}{RGB}{24, 76, 120}
+\definecolor{pitfallbg}{RGB}{255, 244, 242}
+\definecolor{pitfallframe}{RGB}{178, 34, 34}
+\definecolor{indiabg}{RGB}{255, 249, 235}
+\definecolor{indiaframe}{RGB}{196, 110, 14}
+\definecolor{reflectbg}{RGB}{242, 250, 244}
+\definecolor{reflectframe}{RGB}{34, 120, 68}
+\definecolor{deeperbg}{RGB}{246, 244, 252}
+\definecolor{deeperframe}{RGB}{88, 60, 148}
+\definecolor{codebg}{RGB}{248, 249, 251}
+\definecolor{codeframe}{RGB}{195, 205, 215}
+\definecolor{codecomment}{RGB}{90, 115, 100}
+\definecolor{codekeyword}{RGB}{24, 76, 150}
+\definecolor{codestring}{RGB}{150, 50, 40}
+
+% -----------------------------------------------------------------------------
+% Part Title Styling
+% -----------------------------------------------------------------------------
+\titleformat{\part}[display]
+  {\centering\normalfont\bfseries\color{agenticdark}}
+  {\Large\scshape\color{agenticblue}\partname\ \thepart}
+  {12pt}
+  {\Huge}[\vspace{10pt}{\color{agenticblue}\titlerule[2pt]}]
+
+% -----------------------------------------------------------------------------
+% Python Code Listing Configuration
+% -----------------------------------------------------------------------------
+\lstdefinestyle{pythonstyle}{
+    language=Python,
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{codekeyword}\bfseries,
+    commentstyle=\color{codecomment}\itshape,
+    stringstyle=\color{codestring},
+    numberstyle=\tiny\color{agenticgray},
+    numbers=left,
+    numbersep=8pt,
+    frame=single,
+    rulecolor=\color{codeframe},
+    breaklines=true,
+    breakatwhitespace=true,
+    showstringspaces=false,
+    tabsize=4,
+    captionpos=b,
+    xleftmargin=14pt,
+    xrightmargin=4pt,
+    aboveskip=8pt,
+    belowskip=8pt
+}
+\lstset{style=pythonstyle}
+
+% -----------------------------------------------------------------------------
+% Pedagogical Callout Environments (Standard Chapter Template)
+% -----------------------------------------------------------------------------
+
+% Chapter Opener: Learning Objectives, CO mapping, Prerequisites, Why It Matters
+\newtcolorbox{learningobjectives}[1][Chapter Learning Objectives]{
+    breakable,
+    colback=boxbg,
+    colframe=agenticblue,
+    coltitle=white,
+    colbacktitle=agenticblue,
+    fonttitle=\bfseries,
+    title={#1},
+    boxrule=1pt,
+    arc=2mm,
+    left=10pt, right=10pt, top=8pt, bottom=8pt,
+    before skip=10pt, after skip=12pt
+}
+
+% Key Concept Box
+\newtcolorbox{keyconcept}[1][Key Concept]{
+    breakable,
+    colback=keyconceptbg,
+    colframe=keyconceptframe,
+    coltitle=agenticdark,
+    fonttitle=\bfseries,
+    title={Key Concept: #1},
+    boxrule=0.9pt,
+    leftrule=3.5pt,
+    sharp corners,
+    left=10pt, right=10pt, top=7pt, bottom=7pt,
+    before skip=8pt, after skip=10pt
+}
+
+% Common Pitfall Box
+\newtcolorbox{commonpitfall}[1][Common Pitfall]{
+    breakable,
+    colback=pitfallbg,
+    colframe=pitfallframe,
+    coltitle=pitfallframe,
+    fonttitle=\bfseries,
+    title={Common Pitfall: #1},
+    boxrule=0.9pt,
+    leftrule=3.5pt,
+    sharp corners,
+    left=10pt, right=10pt, top=7pt, bottom=7pt,
+    before skip=8pt, after skip=10pt
+}
+
+% Indian Context Box
+\newtcolorbox{indiancontext}[1][Indian Context]{
+    breakable,
+    colback=indiabg,
+    colframe=indiaframe,
+    coltitle=agenticdark,
+    fonttitle=\bfseries,
+    title={Indian Context: #1},
+    boxrule=0.9pt,
+    leftrule=3.5pt,
+    sharp corners,
+    left=10pt, right=10pt, top=7pt, bottom=7pt,
+    before skip=8pt, after skip=10pt
+}
+
+% Pause and Reflect Box
+\newtcolorbox{pausereflect}[1][Pause and Reflect]{
+    breakable,
+    colback=reflectbg,
+    colframe=reflectframe,
+    coltitle=reflectframe,
+    fonttitle=\bfseries,
+    title={Pause and Reflect: #1},
+    boxrule=0.9pt,
+    leftrule=3.5pt,
+    sharp corners,
+    left=10pt, right=10pt, top=7pt, bottom=7pt,
+    before skip=8pt, after skip=10pt
+}
+
+% Going Deeper Box (Advanced / Research-Level Material)
+\newtcolorbox{goingdeeper}[1][Going Deeper]{
+    breakable,
+    colback=deeperbg,
+    colframe=deeperframe,
+    coltitle=white,
+    colbacktitle=deeperframe,
+    fonttitle=\bfseries,
+    title={Going Deeper: #1},
+    boxrule=0.9pt,
+    arc=2mm,
+    left=10pt, right=10pt, top=8pt, bottom=8pt,
+    before skip=10pt, after skip=12pt
+}
+
+% Algorithm / Pseudocode Box
+\newtcolorbox{algobox}[1][Algorithm]{
+    breakable,
+    colback=white,
+    colframe=agenticdark,
+    coltitle=white,
+    colbacktitle=agenticdark,
+    fonttitle=\bfseries,
+    title={#1},
+    boxrule=0.9pt,
+    sharp corners,
+    left=10pt, right=10pt, top=7pt, bottom=7pt,
+    before skip=10pt, after skip=12pt
+}
+
+% Try-It Code Box
+\newtcolorbox{tryitbox}[1][Try It Yourself]{
+    breakable,
+    colback=codebg,
+    colframe=agenticblue,
+    coltitle=agenticblue,
+    fonttitle=\bfseries,
+    title={Try-It Code: #1},
+    boxrule=0.8pt,
+    leftrule=3pt,
+    sharp corners,
+    left=10pt, right=10pt, top=7pt, bottom=7pt,
+    before skip=8pt, after skip=10pt
+}
+
+% Case Study Box
+\newtcolorbox{casestudybox}[1][Case Study]{
+    breakable,
+    colback=boxbg,
+    colframe=agenticgray,
+    coltitle=white,
+    colbacktitle=agenticgray,
+    fonttitle=\bfseries,
+    title={Case Study: #1},
+    boxrule=0.9pt,
+    arc=2mm,
+    left=10pt, right=10pt, top=8pt, bottom=8pt,
+    before skip=10pt, after skip=12pt
+}
+
+% Mini-Project Box
+\newtcolorbox{miniprojectbox}[1][Mini-Project]{
+    breakable,
+    colback=reflectbg,
+    colframe=agenticblue,
+    coltitle=white,
+    colbacktitle=agenticblue,
+    fonttitle=\bfseries,
+    title={Mini-Project: #1},
+    boxrule=0.9pt,
+    arc=2mm,
+    left=10pt, right=10pt, top=8pt, bottom=8pt,
+    before skip=10pt, after skip=12pt
+}
+
+% -----------------------------------------------------------------------------
+% Useful Math & Formatting Helpers
+% -----------------------------------------------------------------------------
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\prob}[1]{P\!\left(#1\right)}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\bloomtag}[2]{\textbf{[#1, #2]}}
+\newcommand{\cotag}[1]{\texttt{#1}}

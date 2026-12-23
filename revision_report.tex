@@ -1,0 +1,53 @@
+% =============================================================================
+% revision_report.tex -- Comprehensive Revision, Mapping, and Compliance Report
+% =============================================================================
+\documentclass{agenticbook}
+\usepackage{booktabs,tabularx,longtable}
+
+\begin{document}
+\thispagestyle{empty}
+\begin{center}
+    {\LARGE\bfseries Revision, Mapping \& Publisher Compliance Report}\\[0.3cm]
+    {\large\textbf{Agentic AI: The Rise of Autonomous Intelligence (Revised 5-Part Edition)}}
+\end{center}
+\vspace{0.4cm}
+
+\section*{1. Executive Summary}
+The original 14-chapter manuscript across six source folders has been reorganized, deduplicated, expanded, and unified into \texttt{Agentic\_AI\_Revised\_Final\_Book/} following the publisher's five-part, fifteen-chapter Table of Contents. All original class/style templates (\texttt{agenticbook.cls}, \texttt{agenticbook.sty}) and all 57 original \texttt{.jpg} figures were preserved untouched.
+
+\section*{2. Original-to-Revised Chapter Mapping}
+\begin{small}
+\begin{longtable}{p{2.6cm}p{3.4cm}p{3.5cm}p{5.2cm}}
+\toprule
+\textbf{Original Source} & \textbf{Original Topic} & \textbf{Revised Chapter(s)} & \textbf{Action Taken} \\
+\midrule
+\endhead
+Old Ch.~1 & Introduction to Agentic AI & Ch.~1: Introduction to Agentic AI & Retained (\texttt{fig1\_1}--\texttt{fig1\_5}); added \S1.5, \S1.6, \S1.7 (Indian Context) \\
+Old Ch.~2 & Foundations of Intelligent Agents & Ch.~2, Ch.~3, Ch.~6, Ch.~15 & Retained PEAS/Env/Types/BDI in Ch.~2; added Subsumption; moved Decision/Planning to Ch.~3; moved CMI/Collab to Ch.~6 \& Ch.~15 \\
+Old Ch.~3 & LLMs and Agent Architectures & Ch.~4, Ch.~5, Ch.~6, Ch.~7 & Core LLM/Transformer/Brain/NeSy in Ch.~4; TTC $\to$ Ch.~5; Memory/RAG $\to$ Ch.~6; MCP $\to$ Ch.~7; generalized \S3.9 \\
+Old Ch.~4 & Planning, Reflection, Self-Improvement & Ch.~5: Prompting, Reasoning \& Patterns & Merged with old \S8.1 Prompting \& \S3.3.2 TTC; added \S5.2 \& \S5.8 \\
+Old Ch.~5 & RAG & Ch.~6: Memory, Knowledge \& RAG & Consolidated duplicate vector/HNSW/chunking/fusion sections from old Ch.~3, 6, 8, 9; fixed review questions \\
+Old Ch.~6 & Tool Use \& Autonomous Workflows & Ch.~7: Tool Use, MCP \& Workflows & Retained; integrated MCP (\S7.3), added \S7.8 Agentic Workflows; cross-ref Ch.~6 \\
+Old Ch.~7 & Multi-Agent Systems & Ch.~8: Multi-Agent Systems & Retained; expanded A2A (\S8.3), Supervisor/CWD (\S8.4), Debate (\S8.6) \\
+Old Ch.~8 & Autonomous Agent Design & Ch.~5, Ch.~6, Ch.~11, Ch.~12 & Split: Prompting $\to$ Ch.~5; Memory/Fusion $\to$ Ch.~6; Loops/Guardrails/Recovery $\to$ Ch.~11 (added \S11.4, \S11.5); Eval $\to$ Ch.~12 \\
+Old Ch.~9 & Search, Learning, Optimization & Ch.~3, Ch.~6, Ch.~10 & Vector search $\to$ Ch.~6; Classical search/POMDP $\to$ Ch.~3; RL (Q-learning/SARSA/PPO/RLHF/DPO/GRPO/JitRL) $\to$ Ch.~10 \\
+Old Ch.~10 & Agent Frameworks & Ch.~9: Frameworks \& Low-Code Tools & Moved earlier; added \S9.1, \S9.4 LlamaIndex, \S9.9 n8n/Langflow; moved \S10.8 $\to$ Ch.~11.7 \\
+Old Ch.~11 & Production Agentic Systems & Ch.~13: Production Agentic Systems & Retained; added side-channel box from old Ch.~6/8 \\
+Old Ch.~12 & Applications of Agentic AI & Ch.~14: Applications of Agentic AI & Retained; added \S14.9 Agriculture \& \S14.10 Enterprise BPA \\
+Old Ch.~13--14 & Ethics \& Future of Agentic AI & Ch.~15: Ethics, Regulation \& Future & Merged Ch.~13 + Ch.~14; expanded India DPDP Act 2023 (\S15.6) \\
+\emph{New} & Search, MDPs, POMDPs, STRIPS/PDDL & Ch.~3: Decision-Making, Search \& Planning & Newly authored core chapter \\
+\emph{New} & Evaluation \& Observability & Ch.~12: Evaluating \& Observing Agents & Newly authored core chapter \\
+\bottomrule
+\end{longtable}
+\end{small}
+
+\section*{3. Publisher Feedback Compliance Summary}
+Every suggestion from \textit{Agentic AI\_Jaya Suma- suggestion for author.docx} and \textit{TOC\_ Publisher suggested.DOCX} was addressed:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Structure \& Syllabus Alignment:} Five Parts, Fifteen Chapters, 15-week teaching plan, CO--PO--PSO matrix, and NPTEL/SWAYAM mapping (Appendix~D).
+    \item \textbf{Pedagogical Template:} Learning Objectives, Key Concept, Common Pitfall, Indian Context, Pause \& Reflect, Going Deeper, Try-It Code, Case Study, Mini-Project, Summary, Keywords, Bloom-tagged Exercises (Sets A--E), and verified Bibliography in all 15 chapters.
+    \item \textbf{Running Example:} Campus Assistant Agent developed progressively from Ch.~1 through Ch.~15.
+    \item \textbf{Labs \& Capstone:} 12 hands-on laboratory experiments (tested offline in Python 3.10.9) plus 10 capstone briefs, rubric, and ADD template.
+    \item \textbf{Reference \& Verification Audit:} Verified primary works placed in \texttt{references.bib}; unverified draft statistics and coined terms flagged in \texttt{revision\_report.md} without fabricating DOIs.
+\end{itemize}
+\end{document}

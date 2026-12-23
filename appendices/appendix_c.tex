@@ -1,0 +1,92 @@
+% =============================================================================
+% appendices/appendix_c.tex -- Appendix C: Comparison of Agent Frameworks
+% =============================================================================
+\chapter{Comparison of Popular Agent Frameworks}
+\label{app:frameworks_comparison}
+
+Because agent frameworks evolve rapidly, verify exact package versions in your project's pinned \texttt{requirements.txt} and consult the online supplement for breaking API updates. Table~\ref{tab:app_c_frameworks} summarizes baseline ecosystems covered in Chapter~9.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Reference Comparison of Agent Frameworks and SDKs}
+\label{tab:app_c_frameworks}
+\begin{tabularx}{\textwidth}{p{2.4cm}p{2.0cm}p{2.3cm}XX}
+\toprule
+\textbf{Framework} & \textbf{Reference Line} & \textbf{Language(s)} & \textbf{Core Abstraction} & \textbf{MCP / Observability} \\
+\midrule
+\textbf{LangChain} & v0.3+ & Python, JS/TS & LCEL \texttt{Runnable} chains & \texttt{langchain-mcp-adapters}, LangSmith/OTel \\
+\textbf{LangGraph} & v0.2--v1.x & Python, JS/TS & Cyclic \texttt{StateGraph}, checkpointers & Native HITL \texttt{interrupt()}, LangSmith/Langfuse \\
+\textbf{LlamaIndex} & v0.12+ & Python, TS & \texttt{VectorStoreIndex}, event \texttt{Workflow} & MCP tools, LlamaTrace / OTel \\
+\textbf{AutoGen} & v0.4+ & Python, .NET & Async actor runtime (\texttt{agentchat}) & Native MCP workbench, OTel \\
+\textbf{CrewAI} & v0.80+ & Python & \texttt{Agent}, \texttt{Task}, \texttt{Crew}, \texttt{Flows} & MCP adapters, CrewAI/Langfuse tracing \\
+\textbf{Semantic Kernel} & v1.x & C\#/.NET, Java, Python & \texttt{Kernel}, Plugins, filters & MCP plugins, OpenTelemetry \\
+\textbf{OpenAI Agents SDK} & v0.1+ & Python, TS & \texttt{Agent}, \texttt{Handoffs}, Guardrails & Native MCP server support \& traces \\
+\textbf{Hugging Face smolagents} & v1.x & Python & \texttt{CodeAgent}, \texttt{ToolCallingAgent} & MCP client, HF Hub integration \\
+\textbf{n8n / Langflow} & Self-host / Cloud & Visual JSON + JS/Py & Node-based trigger \& RAG canvas & Built-in execution logs, MCP nodes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Cross-Framework Architectural Equivalents}
+To prevent lock-in when migrating prototypes between chapters or labs, Table~\ref{tab:app_c_migration} maps equivalent design primitives across the major ecosystems.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Architectural Concept Mapping Across Agent Frameworks}
+\label{tab:app_c_migration}
+\begin{tabularx}{\textwidth}{p{2.7cm}p{2.7cm}p{2.8cm}X}
+\toprule
+\textbf{Concept} & \textbf{LangGraph} & \textbf{LlamaIndex Workflows} & \textbf{AutoGen v0.4+ / CrewAI} \\
+\midrule
+Shared Agent State & \texttt{TypedDict} + Reducers & \texttt{Context} + Event payloads & Conversation history / Crew \texttt{inputs} \\
+Step Execution Unit & Graph \texttt{Node} & \texttt{@step} async handler & Actor \texttt{on\_messages} / \texttt{Task} \\
+Conditional Branch & \texttt{add\_conditional\_edges} & Returning distinct \texttt{Event} types & \texttt{SelectorGroupChat} / Crew \texttt{Flows @router} \\
+Human Approval (HITL) & \texttt{interrupt()} + Checkpointer & Wait for external \texttt{InputRequiredEvent} & \texttt{UserProxyAgent} / Crew \texttt{human\_input=True} \\
+Tool Interoperability & \texttt{langchain-mcp-adapters} & \texttt{BasicMCPClient} tools & Native MCP workbench / Crew MCP adapters \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Sample Pinned Dependency Manifest (\texttt{requirements.txt})}
+When setting up a clean Python~3.10+ virtual environment for course laboratories, pin compatible minor version ranges and keep heavy cloud SDKs separate from offline core packages:
+\begin{lstlisting}[language={},caption={Recommended Pinned Course Dependency Baseline}]
+# Core Offline & Scientific Stack (Required for Chapters 1-6, 10-12 & Labs 1-6, 11-12)
+numpy>=1.26.0,<2.2.0
+pydantic>=2.7.0,<3.0.0
+scikit-learn>=1.4.0,<1.7.0
+
+# Optional RAG & Orchestration Stack (Verify API changelog for your semester cohort)
+chromadb>=0.5.0
+sentence-transformers>=3.0.0
+langgraph>=0.2.0
+llama-index-core>=0.12.0
+mcp>=1.0.0
+\end{lstlisting}
+
+\section{Idiomatic Pattern Walkthrough Across Three Frameworks}
+Students often wonder how the identical domain requirement---``check student dues, verify CGPA cut-off, pause for faculty approval, and issue NOC''---maps across major Python frameworks without vendor lock-in:
+\begin{itemize}
+    \item \textbf{LangGraph (\texttt{StateGraph} Cycle + Durable Checkpoint):} Models each step as a pure Python function returning partial dict patches over a shared \texttt{TypedDict}. Conditional edges route \texttt{verify\_cgpa -> reflect -> verify\_cgpa} automatically, while calling \texttt{interrupt()} pauses execution onto PostgreSQL/SQLite state snapshots until an advisor resumes the thread ID. Best when reliability, cycles, and explicit state inspection matter most.
+    \item \textbf{LlamaIndex Workflows (Event-Driven Async Handlers):} Decouples nodes using typed Pydantic events (\texttt{FetchEvent -> VerifyEvent -> StopEvent}). Any \texttt{@step} method emits whichever event comes next cleanly via \texttt{ctx.send\_event(...)}, excelling when deeply integrating sub-question RAG retrievers, hybrid BM25 indices, and multimodal PDF parsers.
+    \item \textbf{AutoGen v0.4+ (Async Actor Message Passing):} Models each specialist role (\texttt{AdvisorAgent}, \texttt{ComplianceReviewer}) as an asynchronous participant conversing through \texttt{SelectorGroupChat} or swarm handoffs. Excels in open-ended multi-specialist brainstorming, automated code sandbox debugging, and dynamic peer critique loops.
+\end{itemize}
+
+\section{Framework Selection Decision Matrix for Projects vs.\ Enterprise}
+Table~\ref{tab:app_c_decision} offers practical selection guidance aligned with team size, debugging expectations, and runtime determinism.
+\begin{table}[htbp]
+\centering
+\caption{Practical Framework Selection Criteria for Academic and Industry Deployments}
+\label{tab:app_c_decision}
+\begin{tabularx}{\textwidth}{p{3.2cm}p{3.6cm}p{3.4cm}X}
+\toprule
+\textbf{Primary Workload} & \textbf{Recommended Stack} & \textbf{Avoid Using} & \textbf{Key Architectural Reason} \\
+\midrule
+Audit-critical workflow with HITL approvals & Pure Python or LangGraph & Unconstrained open chat swarms & Requires deterministic replay, strict state schemas, and resume checkpoints. \\
+Long-document PDF + table RAG & LlamaIndex Workflows + Reranker & Flat 50-line LangChain string prompts & Needs parent--child hierarchical indexing, metadata filters, and query routing. \\
+Visual webhook + SaaS email automation & n8n calling typed FastAPI MCP & Custom boilerplate daemon scripts & Prebuilt OAuth webhook triggers save weeks of integration glue code. \\
+Multi-specialist code generation \& critique & AutoGen v0.4 / smolagents Docker & Unsandboxed host \texttt{exec()} loops & Needs isolated container code execution and critic convergence caps. \\
+\bottomrule
+\end{tabularx}
+\end{table}

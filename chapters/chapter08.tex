@@ -1,0 +1,730 @@
+% =============================================================================
+% chapter08.tex -- Chapter 8: Multi-Agent Systems
+% =============================================================================
+\chapter{Multi-Agent Systems}
+\label{ch:multi_agent_systems}
+
+\begin{learningobjectives}[Chapter 8 Learning Objectives (\cotag{CO3})]
+\textbf{Prerequisites:} Chapter~2 (BDI architecture), Chapter~3 (POMDPs, planning), and Chapter~7 (function calling and MCP).\\
+\textbf{Why This Chapter Matters:} Complex institutional tasks---such as coordinating academic advising, placement screening, and hostel clearance---often exceed the context budget and separation-of-duties boundaries of a single monolithic agent. Multi-Agent Systems (MAS) distribute expertise across specialized autonomous agents that communicate, negotiate, debate, and coordinate reliably.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Define a Multi-Agent System formally and recall key communication standards (KQML, FIPA-ACL, and Agent2Agent / A2A).
+    \item \bloomtag{L2}{Understand} Contrast centralized Supervisor--Worker, Coordinator--Worker--Delegator, Contract Net, stigmergic, and debate coordination topologies.
+    \item \bloomtag{L3}{Apply} Implement a supervisor--worker delegation and structured debate pipeline in Python.
+    \item \bloomtag{L4}{Analyze} Apply game-theoretic negotiation, swarm optimization (ACO/PSO), and enterprise MAS platforms to distributed real-world workflows.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Introduction to Multi-Agent Systems}
+\label{sec:intro_mas}
+
+\index{Multi-Agent Systems (MAS)}
+A \textbf{Multi-Agent System (MAS)} is an interactive environment containing multiple autonomous computational or physical agents that communicate, coordinate, and negotiate to achieve individual or shared goals \cite{wooldridge2009mas} (Figure~\ref{fig:intro_mas}). Tracing its roots to Distributed Artificial Intelligence (DAI) in the 1980s, an MAS is formalized as:
+\begin{equation}
+M = \langle E, \text{Agent}_1, \text{Agent}_2, \dots, \text{Agent}_n \rangle
+\label{eq:mas_tuple}
+\end{equation}
+where $E$ represents the shared environment and each agent $i$ combines localized perception $\mathrm{Sense}_i$, internal state updates $\mathrm{Process}_i$, and action selection $\mathrm{Effect}_i$. Intelligent agents in an MAS exhibit three defining properties: \textbf{reactivity} (responding timely to environmental changes), \textbf{proactivity} (pursuing goals via deliberative models such as BDI; see Section~\ref{sec:bdi_architecture}), and \textbf{social ability} (exchanging messages, delegating tasks, and resolving conflicts).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig7_1.jpg}
+    \caption{Introduction to Multi-Agent Systems (MAS)}
+    \label{fig:intro_mas}
+\end{figure}
+
+\section{Agent Communication}
+\label{sec:agent_communication}
+
+\index{Agent Communication Language (ACL)}
+\index{FIPA-ACL}
+\index{KQML}
+Unlike transport layers such as TCP/IP or HTTP that merely deliver byte payloads, \textbf{Agent Communication Languages (ACLs)} encode the semantic intent of a message using \textbf{speech-act theory} (performatives such as \texttt{request}, \texttt{inform}, \texttt{propose}, \texttt{agree}, and \texttt{refuse}). Two classical standards shaped the field (Table~\ref{tab:kqml_vs_fipa}): \textbf{KQML} (Knowledge Query and Manipulation Language) and \textbf{FIPA-ACL} (Foundation for Intelligent Physical Agents).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Classical Agent Communication Languages: KQML vs.\ FIPA-ACL}
+\label{tab:kqml_vs_fipa}
+\begin{tabularx}{\textwidth}{p{3cm}Xp{6cm}}
+\toprule
+\textbf{Feature} & \textbf{KQML} & \textbf{FIPA-ACL} \\
+\midrule
+\textbf{Theoretical Basis} & Speech-act performatives & Speech-act performatives with formal modal logic \\
+\addlinespace
+\textbf{Directory Primitives} & Treats registration and facilitation as core ACL performatives & Treats directory registration as standard action requests \\
+\addlinespace
+\textbf{Semantic Rigor} & Loose informal semantics & Strict preconditions and effects over BDI mental states ($B_i F \implies B_i B_i F$) \\
+\addlinespace
+\textbf{Workflow Fit} & Prototyping and early DAI & Enterprise dialogical workflows (\texttt{reply-with}, \texttt{in-reply-to}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Semantic Interoperability: Speech Acts and Message Schemas}
+Why did classical DAI researchers formalize performatives explicitly instead of sending plain prose strings? Because raw text is ambiguous: receiving \emph{``The library closes at 8~PM''} leaves unclear whether the sender is reporting a verified fact (\texttt{inform}), proposing a joint constraint (\texttt{propose}), or querying confirmation (\texttt{query-if}). Explicitly tagging every inter-agent packet with a performative header, sender/receiver IDs, ontology vocabulary tag, and typed \texttt{conversation-id} enables deterministic routers to audit traffic, match delayed asynchronous replies (\texttt{in-reply-to}), and detect infinite ping-pong loops without invoking an LLM on every header check. In modern JSON/RPC agent protocols, Typed Pydantic envelopes inherit this exact performative rigor.
+
+\section{Agent-to-Agent (A2A) Protocol}
+\label{sec:a2a_protocol}
+
+\index{Agent2Agent (A2A) Protocol}
+While classical FIPA-ACL targeted homogeneous middleware, modern LLM deployments span diverse frameworks (LangGraph, CrewAI, AutoGen, custom vendor APIs) across organizational boundaries. While \textbf{MCP} (Chapter~7) standardizes vertical \textbf{agent-to-tool} connections, the \textbf{Agent2Agent (A2A) Protocol} \cite{google2025a2a} standardizes horizontal \textbf{agent-to-agent} collaboration over HTTP, JSON-RPC 2.0, and Server-Sent Events (SSE) (Table~\ref{tab:mcp_vs_a2a}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Complementarity Between Model Context Protocol (MCP) and Agent2Agent (A2A)}
+\label{tab:mcp_vs_a2a}
+\begin{tabularx}{\textwidth}{p{2.7cm}XX}
+\toprule
+\textbf{Dimension} & \textbf{MCP (Agent-to-Tool)} & \textbf{A2A (Agent-to-Agent)} \\
+\midrule
+\textbf{Primary Role} & Connects an agent to structured Tools, Resources, and Prompts & Connects autonomous remote agents as collaborating peers \\
+\addlinespace
+\textbf{Discovery Mechanism} & \texttt{tools/list}, \texttt{resources/list} & JSON \textbf{Agent Card} (\texttt{/.well-known/agent.json}) advertising skills \& auth \\
+\addlinespace
+\textbf{Execution Model} & Short-lived synchronous tool calls & Long-running stateful tasks (\texttt{submitted}, \texttt{working}, \texttt{completed}) with streaming artifacts \\
+\addlinespace
+\textbf{Opacity} & Client inspects tool schema directly & Remote agent keeps internal prompts, memory, and tools private \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language={},caption={Illustrative A2A Agent Card (\texttt{/.well-known/agent.json})}]
+{
+  "name": "University Placement Verification Agent",
+  "url": "https://agents.university.edu.in/placement",
+  "version": "1.2.0",
+  "capabilities": {"streaming": true, "pushNotifications": false},
+  "skills": [
+    {"id": "verify_eligibility", "description": "Checks CGPA and backlog eligibility for recruiting drives."}
+  ],
+  "authentication": {"schemes": ["Bearer"]}
+}
+\end{lstlisting}
+
+In an operational A2A exchange, collaboration moves cleanly through four standardized lifecycle phases: (1) \textbf{Capability Discovery}, where the client fetches \texttt{/.well-known/agent.json} to inspect advertised skills and OAuth/Bearer requirements; (2) \textbf{Task Submission}, sending a unique task ID and typed input artifacts via \texttt{tasks/send} or streaming \texttt{tasks/sendSubscribe}; (3) \textbf{Interactive State Progression}, transitioning across \texttt{submitted}, \texttt{working}, or \texttt{input-required} when additional student clarification is needed; and (4) \textbf{Artifact Return}, emitting signed JSON/text deliverables without ever exposing internal prompts, private tools, or raw database credentials across institutional boundaries (Figure~\ref{fig:a2a_lifecycle}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.6cm and 0.65cm,
+    blk/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=2.2cm, minimum height=0.55cm, font=\scriptsize\bfseries, align=center},
+    st/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=2.2cm, minimum height=0.55cm, font=\scriptsize\bfseries, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    \node[blk] (c) {1. Fetch Agent Card};
+    \node[blk, right=0.5cm of c] (s) {2. \texttt{submitted}};
+    \node[blk, right=0.5cm of s] (w) {3. \texttt{working} (SSE)};
+    \node[st, right=0.5cm of w] (d) {4. \texttt{completed}};
+    \draw[arr] (c) -- (s); \draw[arr] (s) -- (w); \draw[arr] (w) -- (d);
+\end{tikzpicture}
+\caption{Agent2Agent (A2A) Discovery and Stateful Task Execution Lifecycle}
+\label{fig:a2a_lifecycle}
+\end{figure}
+
+\section{Coordination Strategies: Supervisor--Worker and Coordinator--Worker--Delegator}
+\label{sec:coordination_strategies}
+
+\index{Supervisor--Worker Architecture}
+\index{Contract Net Protocol}
+\index{Stigmergy}
+Without explicit coordination, autonomous agents suffer from duplicated work, resource contention, and deadlocks. Coordination spans centralized hierarchies, market auctions, peer-to-peer cooperation, and implicit environmental signaling (Figure~\ref{fig:coordination_taxonomy} and Table~\ref{tab:mas_coordination_mechanisms}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig7_2.jpg}
+    \caption{Taxonomy of Coordination Strategies in Multi-Agent Systems}
+    \label{fig:coordination_taxonomy}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Classification of Multi-Agent Coordination Mechanisms}
+\label{tab:mas_coordination_mechanisms}
+\begin{tabularx}{\textwidth}{p{2.5cm}Xp{2.8cm}p{3cm}}
+\toprule
+\textbf{Mechanism} & \textbf{Structural Description} & \textbf{Information Flow} & \textbf{Example Use Case} \\
+\midrule
+\textbf{Direct Control} & Central node dictates exact worker actions & Top-down commands & Legacy centralized plant dispatch \\
+\addlinespace
+\textbf{Supervisor--Worker} & Supervisor decomposes goals, assigns tasks, reviews outputs & Hub-and-spoke delegation & Campus Assistant routing to domain agents \\
+\addlinespace
+\textbf{Coordinator--Worker--Delegator} & Coordinator plans global DAG; Delegator dynamically matches subtasks to worker capabilities & Hierarchical + capability discovery & Enterprise cross-department workflows \\
+\addlinespace
+\textbf{Mediated Competition} & Broker/auctioneer allocates tasks via bids (e.g., Contract Net Protocol \cite{smith1980contractnet}) & Bidirectional brokered & Cloud job scheduling, logistics \\
+\addlinespace
+\textbf{Bilateral Cooperation} & Peer agents negotiate and share load directly & Peer-to-peer decentralized & Distributed sensor fusion, code review \\
+\addlinespace
+\textbf{Implicit (Stigmergy)} & Agents coordinate indirectly by modifying shared environment state & Environment-mediated & Local energy grids, ant-colony routing \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Four-Phase Contract Net Protocol (CNP) and Blackboard Coordination}
+Two classical mechanisms from distributed AI remain core building blocks inside modern agent hubs:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Contract Net Protocol (CNP):} Originally formulated by Smith \cite{smith1980contractnet}, CNP allocates dynamic subtasks without hardcoded worker bindings across four structured steps: (i) the Manager broadcasts a \emph{Task Announcement} specifying eligibility criteria and deadline; (ii) idle specialists compute local cost/queue estimates and return structured \emph{Bids}; (iii) the Manager selects the optimal bid and issues a formal \emph{Award}; and (iv) the winning Contractor executes and submits final \emph{Results} (or an early \emph{Failure} signal triggering re-auction).
+    \item \textbf{Blackboard Pattern:} Instead of $N$ agents exchanging $\mathcal{O}(N^2)$ pairwise messages, all specialists read from and write partial hypotheses onto a shared, structured \emph{Blackboard} workspace (such as a shared LangGraph state dictionary or Redis cache), supervised by a lightweight control arbiter that activates whichever agent's precondition matches the latest artifact.
+\end{enumerate}
+
+Figure~\ref{fig:supervisor_vs_cwd} contrasts the \textbf{Supervisor--Worker} pattern (best for clear domain specialization) with the \textbf{Coordinator--Worker--Delegator} pattern (where a dedicated Delegator handles capability matching, load balancing, and failover across dynamic worker pools).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm and 0.9cm,
+    sup/.style={rectangle, draw=agenticblue, fill=keyconceptbg, rounded corners=3pt, minimum width=2.8cm, minimum height=0.8cm, font=\small\bfseries, align=center},
+    wrk/.style={rectangle, draw=agenticdark, fill=boxbg, rounded corners=3pt, minimum width=2.2cm, minimum height=0.75cm, font=\footnotesize, align=center},
+    arr/.style={<->, >=Stealth, thick, color=agenticdark}
+]
+    % Left: Supervisor-Worker
+    \node[sup] (S) {Supervisor Agent};
+    \node[wrk, below left=0.9cm and 0.6cm of S] (W1) {Academic\\Worker};
+    \node[wrk, below=0.9cm of S] (W2) {Placement\\Worker};
+    \node[wrk, below right=0.9cm and 0.6cm of S] (W3) {Hostel\\Worker};
+    \draw[arr] (S) -- (W1);
+    \draw[arr] (S) -- (W2);
+    \draw[arr] (S) -- (W3);
+
+    % Right: Coordinator-Worker-Delegator
+    \node[sup, right=4.2cm of S] (C) {Coordinator (Planner)};
+    \node[sup, below=0.7cm of C, fill=indiabg, draw=indiaframe] (D) {Delegator (Router / SLA)};
+    \node[wrk, below left=0.8cm and 0.2cm of D] (DW1) {Worker A};
+    \node[wrk, below right=0.8cm and 0.2cm of D] (DW2) {Worker B};
+    \draw[arr] (C) -- (D);
+    \draw[arr] (D) -- (DW1);
+    \draw[arr] (D) -- (DW2);
+\end{tikzpicture}
+\caption{Supervisor--Worker (Left) vs.\ Coordinator--Worker--Delegator (Right) Topologies}
+\label{fig:supervisor_vs_cwd}
+\end{figure}
+
+\section{Negotiation and Game-Theoretic Decision-Making}
+\label{sec:negotiation_game_theory}
+
+\index{Game Theory}
+\index{Nash Equilibrium}
+\index{Stackelberg Game}
+When agents represent distinct stakeholders with partially competing preferences (e.g., microgrid prosumers, cloud tenants, or scheduling assistants), coordination requires formal \textbf{negotiation} and \textbf{game theory} \cite{shoham2008mas}:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Nash Equilibrium:} A joint strategy profile $(a_1^*, \dots, a_n^*)$ where no agent $i$ can strictly improve its utility $u_i$ by unilaterally deviating.
+    \item \textbf{Stackelberg Games (Leader--Follower):} A coordinator or defender commits first to a policy $u$, and follower/adversary agents respond optimally $w^*(u)$, enabling closed-loop stability in pricing and cyber-defense.
+    \item \textbf{Contract Net Protocol (CNP) \& Auctions:} A manager broadcasts a task announcement; contractor agents bid with estimated cost/latency; the manager awards the contract to the best bidder \cite{smith1980contractnet}.
+    \item \textbf{Multi-Agent Reinforcement Learning (MARL):} Algorithms such as MADDPG (Multi-Agent Deep Deterministic Policy Gradient) learn cooperative or competitive policies when transition dynamics are unknown and asynchronous.
+\end{itemize}
+
+\begin{keyconcept}[Worked Game-Theoretic Example: Nash vs.\ Stackelberg Coordination]
+Consider two competing delivery agents choosing between Route~1 (fast highway) and Route~2 (local road). If both pick Route~1, congestion drops utility to $(2,2)$; if they split, utilities are $(5,4)$ or $(4,5)$; if both pick Route~2, $(3,3)$. Both $(R_1, R_2)$ and $(R_2, R_1)$ are pure \textbf{Nash Equilibria} (neither improves by unilaterally switching). In a \textbf{Stackelberg} setting where a Leader agent commits first to $R_1$ and broadcasts its choice, the rational Follower best-responds with $R_2$, resolving ambiguity cleanly without collisions.
+\end{keyconcept}
+
+\section{Collaboration Models, Debate and Deliberation}
+\label{sec:collaboration_debate}
+
+\index{Multi-Agent Debate}
+\index{Collaboration Models}
+Beyond dividing labor, multiple LLM agents can \textbf{collaborate and deliberate} to boost reasoning accuracy and catch hallucinations (Figure~\ref{fig:collaboration_models}):
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Generator--Critic--Refiner:} A Generator proposes a solution (e.g., code or policy memo), a Critic checks constraints or runs tests, and a Refiner integrates feedback.
+    \item \textbf{Multi-Agent Debate:} Two or more solver agents independently propose answers and critique each other's reasoning across $R$ rounds; a Judge agent or majority vote selects the final consensus.
+    \item \textbf{Decentralized Enterprise \& Web Collaboration:} Specialized domain agents negotiate data transformations (\emph{model morphisms}) or coordinate web retrieval across domain gatekeepers without centralizing raw private data.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig7_3.jpg}
+    \caption{Collaboration Models for Autonomous Multi-Agent Systems}
+    \label{fig:collaboration_models}
+\end{figure}
+
+\subsection{Resolving Conflict and Deadlock in Autonomous Teams}
+When multiple goal-directed agents share tools, budgets, or conflicting objectives, coordination requires explicit conflict-resolution protocols rather than unconstrained chat:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Deterministic Arbitration & Schema Precedence:} When a fast compliance agent and a helpful user-facing agent disagree over whether a student may waive attendance rules, domain hierarchy assigns non-overridable veto authority to the compliance policy node.
+    \item \textbf{Typed Convergence & Consensus Caps:} Multi-agent debate rounds must track agreement distance across rounds; if consensus fails within $R_{\max} = 3$ rounds, a Supervisor/Judge node either invokes an external deterministic verifier (unit test, SQL lookup) or escalates to Human-in-the-Loop triage.
+    \item \textbf{Resource Locking & Lease Timeouts:} Shared actuators (calendar slot reservations, database rows) use short-lived optimistic locks with expiry leases so a stalled worker agent cannot deadlock downstream peers indefinitely.
+\end{itemize}
+
+\begin{goingdeeper}[Diversity Collapse, Groupthink, and Token Amplification in MAS]
+Adding more agents does not automatically improve decisions. When homogeneous LLM personas share the same training biases and converse repeatedly, they can exhibit \textbf{groupthink} and \textbf{diversity collapse}---converging prematurely on a persuasive but wrong answer while multiplying token costs by $N_{\text{agents}} \times R_{\text{rounds}}$. Always inject genuine role diversity (explicit adversarial critics, distinct tools, or deterministic verifiers) and enforce strict round caps ($R \le 3$).
+\end{goingdeeper}
+
+\begin{tryitbox}[Supervisor--Worker + Critic Multi-Agent Simulation (Python 3.10+)]
+Below is a runnable Python simulation of a Campus Assistant Supervisor delegating to Academic and Placement workers, followed by a Critic check (tested on Python~3.10.9; see Lab~8 for CrewAI/AutoGen versions).
+\begin{lstlisting}[caption={Supervisor--Worker + Critic Pipeline (Tested Python 3.10.9)}]
+def academic_worker(sid: str) -> dict:
+    return {"attendance": 79, "backlogs": 0, "sid": sid}
+
+def placement_worker(acad: dict, min_att: int = 75) -> str:
+    if acad["backlogs"] == 0 and acad["attendance"] >= min_att:
+        return f"Eligible for placement drive (attendance {acad['attendance']}%)."
+    return "Not eligible due to attendance/backlogs."
+
+def critic_agent(acad: dict, decision: str) -> str:
+    if "Eligible" in decision and acad["attendance"] < 75:
+        return "REJECTED BY CRITIC: Attendance below 75%."
+    return f"APPROVED: {decision}"
+
+def supervisor(query: str, sid: str) -> str:
+    acad = academic_worker(sid)
+    draft = placement_worker(acad)
+    return critic_agent(acad, draft)
+
+print(supervisor("Check placement eligibility", "22CS101"))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{goingdeeper}[Topological Vulnerabilities: Propagating Indirect Injections in Peer Meshes]
+When five agents pass summaries sequentially without schema hygiene, a single poisoned webpage ingested by Worker~1 can manipulate Worker~3 into triggering unauthorized actions. Production MAS topologies defend boundaries by (1) signing internal task envelopes with HMAC headers proving message origin, (2) wrapping downstream agent inputs in strict typed Pydantic schemas rather than raw free-form prose, and (3) stripping executable privileges from aggregator/synthesis nodes.
+\end{goingdeeper}
+
+\begin{tryitbox}[Contract Net Protocol (CNP) Worker Auction Simulator (Python 3.10+)]
+Unlike static hardcoded routing, CNP broadcasts a task announcement and selects whichever specialist offers the best composite bid of token cost and latency (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Contract Net Protocol Four-Phase Task Allocation (Tested Python 3.10.9)}]
+WORKERS = {
+    "Local_SLM_RAG": {"cost_inr": 0.15, "latency_ms": 180, "capable": True},
+    "Cloud_Frontier": {"cost_inr": 1.40, "latency_ms": 950, "capable": True},
+    "SQL_ReadOnly": {"cost_inr": 0.02, "latency_ms": 40, "capable": False},
+}
+
+def cnp_allocate(task: str, weight_cost: float = 0.7) -> str:
+    bids = []
+    for name, spec in WORKERS.items():
+        if spec["capable"]:
+            score = weight_cost * spec["cost_inr"] + (1 - weight_cost) * (spec["latency_ms"] / 1000.0)
+            bids.append((round(score, 3), name))
+    winner = min(bids)
+    return f"Awarded '{task}' to {winner[1]} (composite score={winner[0]})"
+
+print(cnp_allocate("Summarize 2026 hostel ordinance"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Distributed and Swarm Intelligence}
+\label{sec:distributed_swarm}
+
+\index{Distributed Intelligence}
+\index{Swarm Intelligence}
+\index{Ant Colony Optimization (ACO)}
+\index{Particle Swarm Optimization (PSO)}
+Distributed Intelligence places decision-making across edge, fog, and cloud nodes---powering the \textbf{Social Internet of Things (SIoT)} and \textbf{Digital Twins} wrapped by cognitive agents (where lightweight Small Language Models run anomaly detection at the edge while cloud LLMs orchestrate fleet maintenance).
+
+At the biological end of decentralized control, \textbf{Swarm Intelligence (SI)} achieves global optimization without central planners through simple local rules (Figure~\ref{fig:swarm_intelligence}):
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Ant Colony Optimization (ACO):} Artificial ants construct graph paths probabilistically via pheromone trails $\tau_{ij}$ and heuristic desirability $\eta_{ij}=1/d_{ij}$ \cite{dorigo1996aco}:
+    \begin{equation}
+    p_{ij}^k = \frac{[\tau_{ij}]^\alpha [\eta_{ij}]^\beta}{\sum_{s \in \text{allowed}_k} [\tau_{is}]^\alpha [\eta_{is}]^\beta}, \qquad
+    \tau_{ij}(t+1) = (1 - \rho)\tau_{ij}(t) + \Delta \tau_{ij}(t)
+    \label{eq:aco}
+    \end{equation}
+    where $\rho \in (0,1)$ is the pheromone evaporation rate preventing premature convergence.
+    \item \textbf{Particle Swarm Optimization (PSO):} Particles explore continuous spaces by tracking personal best ($\mathrm{pbest}_{ij}$) and swarm global best ($\mathrm{gbest}_j$) positions \cite{kennedy1995pso}:
+    \begin{equation}
+    v_{ij}(t+1) = \omega v_{ij}(t) + c_1 r_1(\mathrm{pbest}_{ij} - x_{ij}(t)) + c_2 r_2(\mathrm{gbest}_j - x_{ij}(t)), \qquad
+    x_{ij}(t+1) = x_{ij}(t) + v_{ij}(t+1)
+    \label{eq:pso}
+    \end{equation}
+    In edge--cloud scheduling and drone fleet coordination, linearly decaying inertia $\omega$ from $0.9$ down to $0.4$ smoothly shifts the swarm from wide early global search toward fine local trajectory convergence, while ACO pheromone evaporation $\rho$ ensures stalled stale routes gradually fade so adaptive rerouting responds promptly when a sensor node drops offline.
+\end{itemize}
+
+\begin{keyconcept}[Worked Numerical Step: Particle Swarm Velocity & Position Update]
+Using Equation~\eqref{eq:pso} with $\omega = 0.5$, $c_1 = c_2 = 1.5$, random draws $r_1 = 0.4$, $r_2 = 0.6$, initial state $x(t) = 2.0$, $v(t) = 1.0$, $\mathrm{pbest} = 4.0$, and $\mathrm{gbest} = 5.0$:
+\[
+v(t+1) = 0.5(1.0) + 1.5(0.4)(4.0 - 2.0) + 1.5(0.6)(5.0 - 2.0) = 0.50 + 1.20 + 2.70 = 4.40,
+\]
+\[
+x(t+1) = 2.0 + 4.40 = 6.40.
+\]
+Notice how cognitive pull ($1.20$) and social swarm pull ($2.70$) balance exploration around known optima while inertia ($\omega v$) maintains momentum.
+\end{keyconcept}
+
+\begin{commonpitfall}[Echo Chambers and Token Explosion in Peer Debate]
+In fully connected peer meshes of $N$ debating agents over $R$ rounds, message volume scales as $\mathcal{O}(R \cdot N(N-1))$. Without distinct system personas or deterministic verifier evidence (code execution, unit tests, or database lookups), homogeneous LLM agents rapidly succumb to \emph{sycophantic diversity collapse}, agreeing with the loudest assertive hallucination. Always pair debate with bounded round limits ($R \le 3$) and an external Critic oracle.
+\end{commonpitfall}
+
+\begin{pausereflect}[Topology Scaling Cost: Hub-and-Spoke vs.\ Mesh]
+Suppose $N = 8$ specialized Campus Agents collaborate. Under a Supervisor hub-and-spoke topology, the supervisor exchanges at most $2(N-1) = 14$ messages per delegation pass. Under an all-to-all peer debate round, agents exchange $N(N-1) = 56$ messages per round ($4\times$ higher!). When is peer-to-peer A2A interaction still justified?
+\end{pausereflect}
+
+\begin{indiancontext}[Cooperative Multi-Agent Pipelines in Indian Public Services]
+India's population-scale digital missions naturally suit federated \textbf{Coordinator--Worker} topologies rather than single monolithic models: a citizen's agricultural query in Telugu flows through a Bhashini Language Worker $\to$ ICAR Crop-Disease RAG Worker $\to$ IMD Weather MCP Worker $\to$ Agmarknet Price Worker, coordinated under clear provenance and DPDP privacy scopes.
+\end{indiancontext}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig7_4.jpg}
+    \caption{Swarm Intelligence: Biological Foundations and Computational Optimization}
+    \label{fig:swarm_intelligence}
+\end{figure}
+
+\section{Enterprise Multi-Agent Platforms}
+\label{sec:enterprise_mas_platforms}
+
+\index{JADE}
+\index{SPADE}
+\index{Asset Administration Shell (AAS)}
+Classical and industrial MAS ecosystems rely on dedicated middleware platforms summarized in Table~\ref{tab:mas_platforms}. While Java-based \textbf{JADE} pioneered FIPA-compliant agent directories, modern Python workflows favor \textbf{SPADE} (XMPP-based messaging integrated with Python AI stacks) and scientific simulators like \textbf{AgentPy} and \textbf{Agents.jl}. In Industry~4.0 factories, the \textbf{Asset Administration Shell (AAS)} (IEC~63278) wraps physical equipment as proactive agents capable of peer-to-peer scheduling and predictive maintenance. Chapter~9 examines modern LLM-native orchestration frameworks (LangGraph, AutoGen, CrewAI, LlamaIndex).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Overview of Classical and Industrial Multi-Agent Platforms}
+\label{tab:mas_platforms}
+\begin{tabularx}{\textwidth}{p{2.1cm}p{2.2cm}Xp{2.1cm}}
+\toprule
+\textbf{Platform} & \textbf{Language} & \textbf{Core Architecture} & \textbf{FIPA Compliant} \\
+\midrule
+\textbf{JADE} & Java & Distributed agents, AMS/DF directories, legacy industrial standard & Yes \\
+\textbf{SPADE} & Python & XMPP instant messaging \& presence; Docker \& Python ML friendly & Yes \\
+\textbf{Jason} & Java (AgentSpeak) & Full BDI interpreter for declarative logical plans & No \\
+\textbf{MaDKit} & Java & Organization-centered Agent/Group/Role (AGR) model & No \\
+\textbf{Jadex} & Java & BDI reasoning and workflows with modern Java support & Yes \\
+\textbf{Agents.jl} & Julia & High-scale continuous/graph/map agent simulations & No \\
+\textbf{AgentPy} & Python & Scientific ABM, Monte Carlo sweeps, Jupyter analytics & No \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{State Synchronization, Concurrency, and MAS Sizing Rules}
+\label{sec:mas_state_sizing}
+
+\index{Concurrency Control}
+\index{Optimistic Locking}
+Scaling from one Supervisor and two sequential workers to concurrent multi-agent teams introduces classic distributed-systems race conditions:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Optimistic State Versioning:} If the Academic Worker and Hostel Worker read Student Ticket~v1 simultaneously and write back updated fields blindly, the second write can erase the first update. Attaching a monotonic \texttt{version} counter to shared blackboard records rejects stale writes immediately and forces clean merge retries.
+    \item \textbf{Right-Sizing vs.\ Over-Fragmentation:} Never split a workflow into five separate LLM agents if a single deterministic state machine with five scoped tools solves the job cleanly. Every agent boundary adds inter-agent summarization loss, duplicate system prompts, and extra network latency. Introduce a separate agent persona strictly when (1) tools demand disjoint security credentials, (2) distinct persona roles must verify outputs adversarially, or (3) context clutter exceeds clean prompt limits.
+\end{itemize}
+
+\begin{tryitbox}[Optimistic Version Check Preventing Stale Concurrent MAS Writes (Python 3.10+)]
+This offline simulation shows how monotonic version checks block silent overwrites when two peer workers modify shared state concurrently (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Optimistic Concurrency Guard for Shared MAS Blackboards (Tested Python 3.10.9)}]
+record = {"sid": "22CS101", "version": 1, "acad_ok": False, "dues_ok": False}
+
+def update_field(rec: dict, expected_v: int, field: str, val: bool) -> str:
+    if rec["version"] != expected_v:
+        return f"CONFLICT: expected v{expected_v}, found v{rec['version']} -> re-read state"
+    rec[field] = val
+    rec["version"] += 1
+    return f"COMMITTED {field}={val} (new version={rec['version']})"
+
+print("Academic worker:", update_field(record, 1, "acad_ok", True))
+print("Stale hostel   :", update_field(record, 1, "dues_ok", True))
+print("Retried hostel :", update_field(record, 2, "dues_ok", True))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{casestudybox}[Campus Assistant Agent: Multi-Agent University Helpdesk]
+\textbf{Scenario:} A student asks: \emph{``I got an internship offer starting May~15, but final exams end May~22. Can I take early exams and stay in the hostel during summer?''}\\
+\textbf{MAS Solution:} A \textbf{Supervisor Agent} decomposes the query into three parallel worker requests: (1) \textbf{Academic Regulations Agent} (RAG over exam-rescheduling rules), (2) \textbf{Placement Cell Agent} (verifies official internship offer format), and (3) \textbf{Hostel Admin Agent} (checks summer accommodation policy). A \textbf{Critic Agent} verifies that no rule contradicts another before the Supervisor returns a unified, cited checklist and offers to route a formal request to the Dean's office (HITL).
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 8: Multi-Agent Decomposition of Your Campus Assistant]
+Refactor your single-agent Campus Assistant into at least three specialized Python worker roles (e.g., Academic, Placement, Hostel/Fee) plus a Supervisor and Critic. Compare task accuracy and token usage against your single-agent baseline from Chapter~5.
+\end{miniprojectbox}
+
+\section{Game Matrices, Mechanism Design, and Blackboard Architectures}
+\label{sec:mas_game_blackboard}
+
+When autonomous software agents share compute quotas, API rate slots, or negotiation targets across departments, intuitive cooperative prompts do not prevent strategic conflict. Understanding two formal ideas from multi-agent economics guides robust system design \cite{shoham2008mas}:
+
+\subsection{Coordination Games vs.\ Prisoner's Dilemma in Shared Resources}
+Suppose two department agents share a single university GPU queue. If both submit heavy $70\text{B}$ batch jobs simultaneously, queuing delay drops both utilities to $(1, 1)$; if only one submits during peak while the other defers cleanly, utilities are $(4, 3)$ or $(3, 4)$; if both wait overly conservatively, $(2, 2)$. Unlike zero-sum rivalry, this resource game possesses complementary equilibria resolved cleanly by a Stackelberg priority schedule or coordinator token. By contrast, when cloud pricing/bidding agents face a classic \textbf{Prisoner's Dilemma} (selfishly hoarding rate-limit bursts yields higher private speedup while hurting aggregate campus latency), unregulated greedy agents converge on mutually harmful congestion unless constrained by shared platform budgets.
+
+\subsection{Truthful Bidding Intuition: Vickrey (Second-Price) Auctions}
+In decentralized Contract Net compute auctions, why should an allocator avoid naive first-price lowest-cost awards when autonomous contractors strategize? Under first-price auctions, fast agents shade bids upward deliberately to guess rival quotes. In a \textbf{second-price sealed-bid (Vickrey) auction} (generalized by \textbf{Vickrey--Clarke--Groves (VCG)} mechanisms), the lowest-cost contractor wins the task yet receives compensation equal to the \emph{second-lowest} qualifying bid. Because an agent's bid influences whether it wins—not the unit price received if it wins—honest true-cost reporting becomes a weakly dominant strategy!
+
+\begin{tryitbox}[Shared Blackboard Multi-Agent Precondition Arbiter (Python 3.10+)]
+Unlike point-to-point messaging, a blackboard triggers whichever specialist's precondition is met until the shared workspace converges to a complete NOC record (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Shared Blackboard Multi-Agent Execution Engine (Tested Python 3.10.9)}]
+board = {"sid": "22CS101", "cgpa": None, "dues": None, "noc_ready": False}
+
+def acad_agent(b):
+    if b["cgpa"] is None: b["cgpa"] = 8.4; return True
+    return False
+
+def accounts_agent(b):
+    if b["dues"] is None: b["dues"] = 0; return True
+    return False
+
+def registrar_agent(b):
+    if b["cgpa"] is not None and b["dues"] == 0 and not b["noc_ready"]:
+        b["noc_ready"] = True; return True
+    return False
+
+while any(fn(board) for fn in (acad_agent, accounts_agent, registrar_agent)):
+    pass
+print("Converged Blackboard State:", board)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Detailed Walkthrough: KQML/FIPA Speech Acts & End-to-End A2A Negotiation}
+\label{sec:fipa_a2a_walkthrough_ch8}
+
+To understand how agent communication moves beyond raw chat strings, compare a formal FIPA-ACL message exchange against a live cross-university Agent2Agent (A2A) session:
+
+\subsection{FIPA-ACL Dialogue Protocol Example}
+Suppose a Department Scheduler Agent (\texttt{sched}) asks a Classroom Allocator (\texttt{rooms}) to reserve Auditorium~B. Instead of sending an ambiguous sentence, FIPA-ACL tags every packet with performative, protocol, ontology, and correlation identifiers:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \texttt{sched} $\to$ \texttt{rooms} [\textbf{performative: \texttt{cfp}} (Call for Proposals), \texttt{conversation-id: viva-42}, \texttt{content: (need-room seats>=80 date=2026-11-20)}].
+    \item \texttt{rooms} $\to$ \texttt{sched} [\textbf{performative: \texttt{propose}}, \texttt{in-reply-to: viva-42}, \texttt{content: (offer room=AudB fee=0)}].
+    \item \texttt{sched} $\to$ \texttt{rooms} [\textbf{performative: \texttt{accept-proposal}}, \texttt{content: (confirm AudB)}], concluding cleanly with \texttt{inform (booked AudB)}.
+\end{enumerate}
+Notice why deterministic protocol headers prevent infinite loops: if \texttt{rooms} replies \texttt{refuse (reason=maintenance)}, the scheduler transitions directly to fallback room selection without misinterpreting English apologies!
+
+\subsection{Multi-Turn Campus Placement A2A Session Walkthrough}
+Now consider how two separate institutions collaborate over HTTP/JSON-RPC using the \textbf{Agent2Agent (A2A)} standard without sharing raw database passwords:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Step 1 (Discovery):} An industry recruiter's Hiring Agent fetches \texttt{https://campus.edu.in/.well-known/agent.json} and discovers skill \texttt{verify\_degree\_and\_cgpa} plus Bearer OAuth2 endpoint.
+    \item \textbf{Step 2 (\texttt{submitted} $\to$ \texttt{working}):} The Hiring Agent posts \texttt{tasks/sendSubscribe} with student consent token and roll ID \texttt{22CS101}; the Campus Agent streams SSE heartbeats while checking ERP tables privately.
+    \item \textbf{Step 3 (\texttt{input-required}):} Detecting a recent name spelling update on DigiLocker, the Campus Agent pauses cleanly in \texttt{input-required} state asking the student to confirm via portal OTP.
+    \item \textbf{Step 4 (\texttt{completed}):} Upon verification, the Campus Agent emits a signed JSON attestation artifact (\texttt{verified\_cgpa: 8.4, zero\_backlogs: true})—preserving complete student transcript confidentiality across organizational boundaries.
+\end{itemize}
+
+\section{When Single-Agent Beats Multi-Agent: Engineering Cost--Accuracy Trade-Offs}
+\label{sec:single_vs_mas_economics_ch8}
+
+Before splitting every university project into five interacting personas, engineers evaluate token multiplication and coordination drag using Table~\ref{tab:ch8_single_vs_mas}. Splitting tasks is strongly justified when distinct roles need isolated RBAC privileges (e.g., an untrusted PDF parser separated from an accounts-payable executor) or parallel map--reduce research over large corpora; elsewhere, a single well-tooled agent with clean Pydantic schemas frequently achieves equal or higher accuracy at one-third the latency.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Single-Agent Loop vs.\ Multi-Agent System: Practical Sizing Trade-Offs}
+\label{tab:ch8_single_vs_mas}
+\begin{tabularx}{\textwidth}{p{2.9cm}XX}
+\toprule
+\textbf{Criterion} & \textbf{Single Agent + Scoped Tools} & \textbf{Multi-Agent Team (Supervisor + Specialists)} \\
+\midrule
+\textbf{Context Overhead} & Minimal; single shared prompt & Multiplied by $N$ role system prompts + handoff summaries \\
+\textbf{Security Isolation} & Shared session tool registry & Clean compartmented tokens per specialist worker \\
+\textbf{Context Bloat Mitigation} & Accumulates all tool logs in one window & Each worker isolates noisy intermediate scrapes from parent \\
+\textbf{Debugging Effort} & Single linear trace & Requires distributed trace correlation across agents \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Distributed Consensus, Stigmergy, and Swarm Worked Traces}
+\label{sec:ch8_consensus}
+
+When a multi-agent deployment drops the central supervisor to eliminate single points of failure, agents must coordinate using either explicit distributed consensus or indirect environmental coordination (\textit{stigmergy}). Students often confuse these two mechanisms: consensus protocols agree on a single authoritative state across unreliable peers, whereas swarm algorithms coordinate thousands of lightweight agents using local rules and shared environmental signals \cite{wooldridge2009mas,dorigo1996aco}.
+
+\subsection{Raft-Style Leader Election vs.\ Lamport Logical Ordering}
+Consider three Campus Resource Agents ($A_1, A_2, A_3$) competing to act as the semester timetable coordinator without a human moderator:
+\begin{enumerate}
+    \item \textbf{Term-Based Quorum Election:} Each agent maintains a strictly increasing integer \texttt{term}. Suppose $A_1$ times out waiting for a heartbeat in Term 4, increments to Term 5, votes for itself, and broadcasts \texttt{RequestVote(term=5, candidate=A1)}. Because a majority quorum requires $\lfloor 3/2 \rfloor + 1 = 2$ votes, a single reply from $A_2$ establishes $A_1$ as leader; if network partition splits three nodes into groups of size 1 and 2, only the majority partition can elect a leader, preventing split-brain double-booking of lecture halls.
+    \item \textbf{Lamport Logical Clocks for Causal Audit Logs:} Even when agents do not share synchronised wall-clock time across campus servers, every outbound A2A message attaches an integer counter $C_i$, incremented before each event and updated upon message receipt via $C_j \leftarrow \max(C_j, C_{\text{msg}}) + 1$. If a student-registration event causes a fee-waiver event, Lamport ordering guarantees $C(\text{register}) < C(\text{waiver})$ in replay logs.
+\end{enumerate}
+
+\subsection{Worked Numerical Trace: Ant Colony Campus Shuttle Routing}
+In Ant Colony Optimisation (ACO) \cite{dorigo1996aco}, shuttle-routing agents discover shortest congestion-adjusted loops without global shortest-path recomputation at every traffic change. Suppose two candidate campus paths link Hostels to the Academic Block:
+\begin{itemize}
+    \item \textbf{Path $P_1$ (Main Gate):} length $L_1 = 2.0\text{ km}$, initial pheromone $\tau_1(0) = 1.0$, heuristic visibility $\eta_1 = 1/L_1 = 0.50$.
+    \item \textbf{Path $P_2$ (Library Bypass):} length $L_2 = 1.0\text{ km}$, initial pheromone $\tau_2(0) = 1.0$, heuristic visibility $\eta_2 = 1/L_2 = 1.00$.
+\end{itemize}
+Using exponents $\alpha = 1$ (pheromone weight) and $\beta = 2$ (distance visibility weight), the transition probability at $t=0$ is:
+\[
+P(P_k) = \frac{\tau_k^\alpha \eta_k^\beta}{\sum_{m=1}^{2} \tau_m^\alpha \eta_m^\beta}
+\implies
+P(P_1) = \frac{1.0 \times 0.25}{1.0 \times 0.25 + 1.0 \times 1.00} = 0.20, \quad P(P_2) = 0.80.
+\]
+Suppose $10$ explorer agents traverse the graph: $2$ take $P_1$ and $8$ take $P_2$, each depositing $\Delta\tau = Q / L_k$ with $Q = 1.0$ while old pheromone evaporates at rate $\rho = 0.5$:
+\begin{align*}
+\tau_1(1) &= (1 - 0.5)(1.0) + 2 \times \frac{1.0}{2.0} = 0.5 + 1.0 = 1.50, \\
+\tau_2(1) &= (1 - 0.5)(1.0) + 8 \times \frac{1.0}{1.0} = 0.5 + 8.0 = 8.50.
+\end{align*}
+In step $t=1$, the selection ratio shifts dramatically to $P(P_2) = \frac{8.50 \times 1.00}{1.50 \times 0.25 + 8.50 \times 1.00} \approx 95.8\%$. Positive feedback reinforces the shorter route, while evaporation $\rho$ ensures that if Library Bypass closes later in the day, stale pheromone decays rather than trapping the fleet permanently \cite{dorigo1996aco,kennedy1995pso}.
+
+\section{Deadlock, Livelock, and Message-Storm Forensics in MAS}
+\label{sec:ch8_deadlock}
+
+Asynchronous agent networks fail in ways single-agent loops never encounter. Table~\ref{tab:ch8_deadlock_modes} summarises the four classic coordination pathologies alongside deterministic runtime guards.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-agent coordination failure modes, root causes, and deterministic guards.}
+\label{tab:ch8_deadlock_modes}
+\begin{tabular}{@{}p{2.6cm}p{4.3cm}p{4.1cm}p{3.6cm}@{}}
+\toprule
+\textbf{Failure Mode} & \textbf{Observable Symptom} & \textbf{Root Cause} & \textbf{Engineering Fix} \\ \midrule
+Deadlock & Two agents block indefinitely waiting for each other's lock or reply. & Cyclic Wait-For Graph: Agent A holds Room-101 awaiting Bus-2 while Agent B holds Bus-2 awaiting Room-101. & Strict global resource ordering or Wait-For cycle detection with timeout rollback. \\
+Livelock & High token spend, zero progress as two polite agents keep deferring. & Symmetric politeness (\textit{``After you''}) or mutual critique loops without a convergence tie-breaker. & Assign deterministic priority rank or cap revision turns ($T_{\max} = 3$). \\
+Message Storm & Exponential queue backlog during peak traffic. & Unbounded broadcast alerts triggering cascade re-queries across peers. & Per-edge token bucket + correlation-ID deduplication. \\
+Split-Brain & Contradictory bookings committed in parallel. & Network partition allows two uncoordinated coordinators to act as primary. & Fencing tokens tied to Raft term numbers and optimistic DB versioning. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{tryitbox}[Wait-For Graph Deadlock Detector and Causal Clocks]
+The self-contained Python routine below models Lamport timestamps and detects cyclic waits across campus agents holding shared laboratory locks before executing tool commits.
+\begin{lstlisting}[language=Python]
+class CampusMASCoordinator:
+    def __init__(self):
+        self.clocks = {}      # agent -> Lamport clock
+        self.locks = {}       # resource -> owner agent
+        self.waiting = {}     # agent -> resource awaited
+
+    def tick(self, agent, incoming_ts=0):
+        self.clocks[agent] = max(self.clocks.get(agent, 0), incoming_ts) + 1
+        return self.clocks[agent]
+
+    def request_lock(self, agent, resource):
+        if resource not in self.locks:
+            self.locks[resource] = agent
+            self.waiting.pop(agent, None)
+            return f"GRANTED {resource} -> {agent} (t={self.tick(agent)})"
+        self.waiting[agent] = resource
+        if self._has_cycle(agent):
+            self.waiting.pop(agent, None)
+            return f"DEADLOCK PREVENTED: {agent} aborted on {resource}"
+        return f"WAIT: {agent} waiting for {resource} (held by {self.locks[resource]})"
+
+    def _has_cycle(self, start_agent):
+        cur = start_agent
+        visited = set()
+        while cur in self.waiting:
+            if cur in visited:
+                return True
+            visited.add(cur)
+            res = self.waiting[cur]
+            cur = self.locks.get(res)
+            if cur == start_agent:
+                return True
+        return False
+
+coord = CampusMASCoordinator()
+print(coord.request_lock("ExamAgent", "Hall-A"))
+print(coord.request_lock("PlacementAgent", "Projector-1"))
+print(coord.request_lock("ExamAgent", "Projector-1"))
+print(coord.request_lock("PlacementAgent", "Hall-A"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Contract Net Bidding Case Study: Campus Placement Cell}
+\label{sec:ch8_contract_net}
+
+Smith's \textit{Contract Net Protocol} (CNP) \cite{smith1980contractnet} provides a clean market mechanism for delegating tasks without hardcoding agent-to-tool bindings. Suppose the Coordinator broadcasts a \textit{Call for Proposals} (CFP) for moderating $120$ technical interviews in Parallel Track B. Three worker agents compute local bids using available calendar capacity, estimated LLM latency, and domain accuracy:
+\begin{enumerate}
+    \item \textbf{Announcement:} Coordinator issues \texttt{CFP(task="Interview-Track-B", deadline\_ms=4000, weight\_cost=0.4, weight\_acc=0.6)}.
+    \item \textbf{Bidding:} Worker A submits $(c=0.12\text{ USD}, a=0.84)$; Worker B submits $(c=0.05\text{ USD}, a=0.71)$; Worker C is at $95\%$ quota and abstains (\texttt{refuse}).
+    \item \textbf{Award \& Lease:} Scoring utility $U = 0.6 a - 2.0 c$ yields $U_A = 0.504 - 0.24 = 0.264$ vs.\ $U_B = 0.426 - 0.10 = 0.326$. Worker B wins the lease with an explicit expiry timestamp; if Worker B fails to acknowledge within $2\text{ s}$, the Coordinator revokes the lease and awards the backup bid to Worker A.
+\end{enumerate}
+
+\section{End-to-End Multi-Agent Debate Transcript and Convergence Rules}
+\label{sec:ch8_debate_transcript}
+
+Students studying multi-agent collaboration benefit from tracing how specialist disagreements resolve cleanly in practice rather than spinning forever. Consider scheduling a Saturday Hackathon Workshop across three autonomous campus delegates checking hard policies:
+\begin{itemize}
+    \item \textbf{Round 1 (Conflict Discovery):} Academic Coordinator proposes \texttt{10:00 AM -- 01:00 PM}; Hostel Warden objects citing mandatory fire-drill evacuation rehearsal cleanly until \texttt{11:30 AM}; Bus Transport Agent reports regular shuttle arrival at \texttt{12:00 PM}. Shared blackboard logs status \texttt{CONFLICT}.
+    \item \textbf{Round 2 (Constrained Counter-Proposal):} Placement Officer evaluates intersecting availability windows $[12:00, 17:00]$ and proposes \texttt{01:30 PM -- 04:30 PM} (minimising meal interruption while preserving return shuttles at \texttt{05:00 PM}).
+    \item \textbf{Round 3 (Quorum Consensus & Termination):} All three specialists evaluate hard constraint satisfaction ($100\%$ zero overlap with fire drill or bus departure) and emit \texttt{AGREE}, terminating the loop cleanly after just two exchange cycles rather than hitting token limits!
+\end{itemize}
+Always enforce explicit round termination rules ($T_{\max} = 3$ rounds) backed by deterministic weighted-score fallback so stalled committees never stall downstream student notifications indefinitely.
+
+\begin{tryitbox}[Three-Delegate Constraint Intersection & Debate Resolver]
+Run this lightweight constraint-negotiation routine showing how multi-agent rounds converge deterministically via available slot intersection or fallback arbitration.
+\begin{lstlisting}[language=Python]
+def resolve_schedule(agent_slots, max_rounds=2):
+    names = list(agent_slots.keys())
+    common = set.intersection(*(set(v) for v in agent_slots.values()))
+    if common:
+        chosen = sorted(common)[0]
+        return f"CONSENSUS Round 1: {chosen} agreed by {names}"
+    return f"CONFLICT_ESCALATE after {max_rounds} rounds -> Human Warden"
+
+proposals = {
+    "Academic": ["10:00", "14:00", "16:00"],
+    "Hostel":   ["14:00", "16:00"],
+    "Bus":      ["14:00", "17:00"],
+}
+print(resolve_schedule(proposals))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Inter-Agent Context Compression and Handoff Budgeting}
+\label{sec:ch8_context_compression}
+
+A hidden cost trap appears when multi-agent teams pass entire verbose conversation histories blindly from agent to agent. If Specialist~1 reads $2{,}500$ tokens of hostel rule passages to extract one room eligibility boolean, forwarding all $2{,}500$ tokens onward into Specialists~2, 3, and~4 wastes $7{,}500+$ context tokens and introduces distracting noise across downstream planners! Clean multi-agent architectures isolate private scratchpads per worker and pass strictly concise, typed \textbf{Structured Handoff Envelopes} containing: (i)~resolved scalar verdict, (ii)~source ordinance citation ID, and (iii)~residual ambiguity flags only when escalation is required.
+
+\begin{tryitbox}[Structured Handoff Envelope Context Compressor]
+Compare raw relay bloat versus typed JSON handoff compression across a four-specialist pipeline processing long policy documents.
+\begin{lstlisting}[language=Python]
+def relay_tokens(raw_docs_tok, specialists, compressed_envelope_tok):
+    naive_cost = specialists * raw_docs_tok
+    envelope_cost = raw_docs_tok + (specialists - 1) * compressed_envelope_tok
+    savings_pct = round(100.0 * (1.0 - envelope_cost / naive_cost), 1)
+    return naive_cost, envelope_cost, savings_pct
+
+print("Naive vs Envelope (tokens, % saved):", relay_tokens(2500, 4, 95))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Anatomy of an A2A Agent Card and Asynchronous Task States}
+\label{sec:ch8_a2a_agentcard}
+
+When autonomous services built by distinct university departments or third-party SaaS vendors collaborate across institutional boundaries, the Agent2Agent (A2A) protocol \cite{google2025a2a} standardises discovery and asynchronous task lifecycles cleanly without forcing all participants into one Python runtime:
+\begin{enumerate}
+    \item \textbf{Service Discovery (\texttt{/.well-known/agent.json}):} Each peer exposes a public JSON Agent Card declaring supported skills (\texttt{"exam\_eligibility\_verify"}), authentication mechanism (\texttt{OAuth2 Bearer}), streaming Server-Sent Events support, and strict input/output MIME types.
+    \item \textbf{Finite Task State Machine:} Remote delegation transitions strictly through typed A2A lifecycle states: \texttt{submitted} $\to$ \texttt{working} (emitting intermediate artefact chunks) $\to$ optional \texttt{input-required} (if clarifying parameters are missing) $\to$ terminal \texttt{completed}, \texttt{failed}, or \texttt{canceled}. Never drop stalled sub-tasks silently without transitioning cleanly to terminal states.
+\end{enumerate}
+
+\section{Summary}
+\label{sec:summary_ch8}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Multi-Agent Systems (MAS)} distribute perception, reasoning, and action across specialized autonomous entities ($M = \langle E, \text{Agent}_1, \dots, \text{Agent}_n \rangle$).
+    \item \textbf{KQML} and \textbf{FIPA-ACL} introduced speech-act performatives, while the modern \textbf{A2A Protocol} standardizes cross-framework peer collaboration via Agent Cards and stateful JSON-RPC tasks.
+    \item Coordination spans \textbf{Supervisor--Worker}, \textbf{Coordinator--Worker--Delegator}, \textbf{Contract Net} bidding, peer cooperation, and \textbf{stigmergy}.
+    \item \textbf{Game theory} (Nash equilibrium, Stackelberg leader--follower games) and \textbf{MARL} govern strategic negotiation under competing interests.
+    \item \textbf{Multi-agent debate} and \textbf{Generator--Critic} loops improve verification when diverse critics check constraints, though homogeneous ensembles risk groupthink.
+    \item \textbf{Swarm Intelligence} algorithms (\textbf{ACO}, \textbf{PSO}) solve large combinatorial and continuous optimization problems via decentralized emergence, while \textbf{JADE}, \textbf{SPADE}, and \textbf{AAS} support industrial MAS deployment.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Multi-Agent System (MAS), FIPA-ACL, KQML, Agent2Agent (A2A), Supervisor--Worker, Contract Net Protocol, Stigmergy, Nash Equilibrium, Multi-Agent Debate, Ant Colony Optimization (ACO), Particle Swarm Optimization (PSO), SPADE.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item How does Google's A2A protocol complement Anthropic's MCP?
+    \item What is the role of an ``Agent Card'' in the A2A protocol?
+    \item Define \emph{stigmergy} with one biological or engineering example.
+    \item In ACO, what happens if the pheromone evaporation rate $\rho = 0$?
+    \item Why is Python-based SPADE often preferred over Java-based JADE for modern LLM-integrated MAS?
+    \item List the four classical stages of Smith's Contract Net Protocol (CNP).
+    \item Fill in the blank: In an all-to-all peer mesh of $N$ agents over $R$ rounds, message complexity grows asymptotically as \underline{\hspace{2.5cm}}.
+    \item Distinguish between Nash Equilibrium and Stackelberg Equilibrium in one sentence.
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare the Supervisor--Worker and Coordinator--Worker--Delegator topologies across latency, fault tolerance, and dynamic worker scaling.
+    \item Explain the difference between KQML and FIPA-ACL regarding directory registration primitives and semantics.
+    \item Describe how multi-agent debate reduces single-model hallucination and explain what causes ``diversity collapse.''
+    \item Explain how the IEC~63278 Asset Administration Shell (AAS) enables physical industrial machines to act as software agents.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} Given PSO parameters $\omega=0.5, c_1=1.5, c_2=1.5, r_1=0.4, r_2=0.6$, current position $x=2.0$, velocity $v=1.0$, $\mathrm{pbest}=4.0$, and $\mathrm{gbest}=5.0$, compute the updated velocity $v(t+1)$ and position $x(t+1)$.
+    \item \textbf{Numerical:} Compute the message count difference between Supervisor--Worker ($2(N-1)$) and Peer Mesh ($N(N-1)$) across $R=3$ rounds for $N = 6$ agents.
+    \item \textbf{Coding:} Extend the Python Supervisor--Worker script in Section~\ref{sec:collaboration_debate} into a 2-round Debate system where two solver functions propose schedules and a Critic resolves clashes.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design an A2A-compliant multi-agent architecture connecting an external University Placement Agent with three Partner Company Recruiting Agents, specifying Agent Card fields, task states, and privacy boundaries.
+    \item Analyze how Digital Twins and edge Small Language Models (SLMs) collaborate with cloud LLM agents for predictive maintenance in smart manufacturing.
+    \item Formulate a two-player Prisoner's Dilemma payoff matrix for two competing cloud logistics agents and identify why mutual defection arises without a VCG/Stackelberg incentive contract.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Critically evaluate when a single well-tooled agent outperforms a multi-agent system. Propose a quantitative decision rubric covering context isolation, security blast radius, token cost, and coordination latency, and illustrate with a Municipal Grievance Redressal System.
+    \item Design a federated Indian Agriculture Advisory MAS linking Bhashini Voice Agents, Crop Vision Workers, Weather/Mandi MCP Workers, and Human Agronomist escalation via A2A task lifecycles.
+\end{enumerate}
+
+% Unified references for Chapter 8 resolve through references.bib at the end of the textbook.

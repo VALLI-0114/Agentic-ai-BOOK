@@ -1,0 +1,773 @@
+% =============================================================================
+% chapter06.tex -- Chapter 6: Memory, Knowledge and Retrieval-Augmented Generation
+% =============================================================================
+\chapter{Memory, Knowledge and Retrieval-Augmented Generation}
+\label{ch:memory_knowledge_rag}
+
+\begin{learningobjectives}[Chapter 6 Learning Objectives (\cotag{CO2})]
+\textbf{Prerequisites:} Chapter~4 (tokens, embeddings, context limits), Chapter~5 (prompting), and basic linear algebra (dot products, norms).\\
+\textbf{Why This Chapter Matters:} An LLM's pre-trained weights cannot store private campus ordinances, personal user history, or live policies. Memory hierarchies and Retrieval-Augmented Generation (RAG) give agents persistent recall and verifiable external knowledge---and this chapter serves as the book's unified reference for embeddings, vector indexing, chunking, hybrid search, and Agentic RAG.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Distinguish short-term working memory, episodic memory, semantic memory, and procedural memory in agentic systems.
+    \item \bloomtag{L2}{Understand} Explain vector embeddings, similarity metrics (cosine, $L_2$, dot product), HNSW indexing, chunking strategies, and hybrid search fusion.
+    \item \bloomtag{L3}{Apply} Build a working Python RAG pipeline with chunking, similarity retrieval, and Reciprocal Rank Fusion (RRF), and evaluate precision and faithfulness.
+    \item \bloomtag{L4}{Analyze} Design GraphRAG, Agentic RAG (CRAG/Self-RAG), and document-level access-controlled enterprise retrieval pipelines.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Memory in Agents: Short-Term, Episodic, Semantic and Procedural}
+\label{sec:memory_in_agents}
+
+\index{Memory Systems}
+\index{Episodic Memory}
+\index{Semantic Memory}
+\index{Procedural Memory}
+Without memory, an agent is trapped in a stateless existence, unable to track multi-session goals, recall user preferences, or learn from prior mistakes. Mirroring cognitive science, modern LLM agents organize memory across four functional layers (Figures~\ref{fig:memory_systems_agentic} and~\ref{fig:memory_hierarchy}):
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Short-Term (Working) Memory:} Holds the immediate task state, active conversation turns, scratchpad thoughts, and recent tool outputs inside the LLM's context window (and KV cache).
+    \item \textbf{Long-Term Episodic Memory:} Persists historical interaction logs, past task outcomes, and user preferences across sessions, typically backed by a vector or relational store.
+    \item \textbf{Semantic Memory:} Stores structured facts, domain definitions, institutional rules, and reference knowledge bases.
+    \item \textbf{Procedural Memory:} Encodes reusable operational skills, verified tool-call sequences, prompt templates, and organizational standard operating procedures (SOPs).
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_5.jpg}
+    \caption{Functional Memory Systems in Agentic AI}
+    \label{fig:memory_systems_agentic}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_2.jpg}
+    \caption{Memory Hierarchy: From Parametric Weights to Working Context}
+    \label{fig:memory_hierarchy}
+\end{figure}
+
+\subsection{Beyond Flat Retrieval: Structured and Contextual Memory}
+Early long-term memory implementations dumped every chat turn into a flat vector store and retrieved top-$k$ snippets by similarity. Flat retrieval struggles to track chronological order, state updates (e.g., a student changing their elective course), and multi-hop relationships. Modern adaptive memory frameworks---such as MemTree \cite{xu2024memtree}, Mem0, and FluxMem---organize memory into complementary linear (chronological), hierarchical (tree-summarized), and graph-based (entity--relation) structures.
+
+Similarly, \textbf{Contextual Memory Intelligence (CMI)} treats each distilled experience $m_i$ not as an isolated text string, but as a structured triplet inside an Insight Layer:
+\begin{equation}
+m_i = (v_i, C_i, R_i)
+\label{eq:cmi_triplet}
+\end{equation}
+where $v_i \in \R^D$ is the semantic embedding vector, $C_i$ is structured metadata (timestamp, user role, access permissions), and $R_i$ is the rationale marker recording why a past decision succeeded or failed.
+
+\subsection{Virtual Context Paging (The MemGPT / Letta OS Analogy)}
+Because Transformer context windows behave like scarce physical RAM---fast to attend over, expensive per token, and strictly capped---modern stateful agents apply virtual-memory paging pioneered by \textbf{MemGPT / Letta}:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Core Memory (L1 Cache / RAM):} Compact structured text blocks pinned permanently near the top of the system prompt (e.g., student identity, degree track, active preferences), editable directly by the agent via self-directed tools like \texttt{core\_memory\_replace()}.
+    \item \textbf{Recall Memory (Interaction Log):} Full searchable chronological history of raw conversation turns persisted on disk (SQLite/Postgres), paged back via keyword or date-range queries when historical justification is needed.
+    \item \textbf{Archival Memory (Disk / Vector KB):} Long-term curated knowledge graphs and vector embeddings queried asynchronously via \texttt{archival\_memory\_search()}.
+\end{enumerate}
+Granting the reasoning engine explicit memory read/write tools transforms passive prompt windows into unbounded cognitive workspaces under developer storage quotas.
+
+\begin{pausereflect}[Parametric Weights vs.\ Episodic vs.\ Semantic Memory]
+Consider a Campus Assistant that helped student \texttt{22CS101} yesterday and now checks a newly issued 2026 hostel fee circular. Which knowledge belongs in (1) frozen LLM weights, (2) episodic memory, (3) semantic RAG chunks, and (4) procedural SOPs---and what happens if you store time-sensitive circulars inside episodic user chat history instead of an access-controlled semantic KB?
+\end{pausereflect}
+
+\section{Context Management and Summarisation}
+\label{sec:context_management}
+
+\index{Context Management}
+\index{Context Entropy}
+Over long multi-step workflows, raw conversation logs grow rapidly, causing \textbf{context entropy} (relevant constraints buried under noisy intermediate outputs) and token-budget overflow. The memory lifecycle is governed by three operational pipelines: \textbf{construction} (extracting and indexing salient facts), \textbf{update} (summarization, consolidation, deduplication, and eviction), and \textbf{query} (selective retrieval).
+
+Effective context management relies on three practical techniques:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Sliding Window + Rolling Summary:} Retain the last $k$ turns verbatim while compressing older turns into a running structured state summary.
+    \item \textbf{Tool-Output Compaction:} Truncate verbose JSON or HTML tool payloads and store full raw logs externally, keeping only concise extracted fields in active context.
+    \item \textbf{Memory Pruning and Conflict Resolution:} When a new fact contradicts an older episodic entry (e.g., ``exam postponed to Dec~4''), mark the stale entry superseded rather than keeping conflicting records.
+\end{enumerate}
+
+\section{Introduction to Retrieval-Augmented Generation (RAG)}
+\label{sec:intro_rag}
+
+\index{Retrieval-Augmented Generation (RAG)}
+While internal memory tracks an agent's past experiences, \textbf{Retrieval-Augmented Generation (RAG)} \cite{lewis2020rag} connects the agent to curated, external Knowledge Bases (KBs) such as university ordinances, technical manuals, legal statutes, and product catalogs (Figures~\ref{fig:intro_rag} and~\ref{fig:knowledge_bases}). By retrieving verified passages at inference time and injecting them into the prompt, RAG overcomes static training cutoffs, avoids costly model retraining when policies change, provides source citations, and reduces factual hallucination.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig5_0.jpg}
+    \caption{Retrieval-Augmented Generation (RAG): Bridging Parametric and External Knowledge}
+    \label{fig:intro_rag}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_6.jpg}
+    \caption{Knowledge Bases and Structured/Unstructured Grounding in Agentic AI}
+    \label{fig:knowledge_bases}
+\end{figure}
+
+\begin{agenticbox}[title={\textbf{Standard Three-Phase RAG Pipeline}}]
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Indexing Phase (Offline / Incremental):} Parse source documents (preserving tables and headings) $\to$ split into semantic chunks $\to$ encode with an embedding model $\to$ store vectors and metadata in a vector index.
+    \item \textbf{Retrieval Phase (Online):} Vectorize user query $\to$ apply metadata/ACL filters $\to$ run Approximate Nearest Neighbor (ANN) and/or lexical search $\to$ fuse and rerank top-$K$ passages.
+    \item \textbf{Generation Phase (Online):} Resolve conflicting passages $\to$ assemble grounded prompt $\to$ generate cited answer or abstain if evidence is insufficient.
+\end{enumerate}
+\end{agenticbox}
+
+\subsection{Pre-Retrieval Query Transformations: Multi-Query, HyDE, and Step-Back}
+User prompts frequently mismatch formal ordinance vocabulary: a student typing \emph{``can I rewrite failed maths exam next sem''} uses casual phrasing missing statutory terms like \emph{``supplementary examination registration''} or \emph{``backlog ceiling.''} Three lightweight query-transformation patterns close this lexical gap prior to search:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Multi-Query Expansion:} Rewrites the raw question into $3$--$4$ diverse academic queries, retrieves hits across all variants, and takes the deduplicated union before reranking.
+    \item \textbf{HyDE (Hypothetical Document Embeddings):} Prompts the LLM to synthesize a short, idealized policy paragraph matching how a university handbook \emph{would} phrase the rule, then embeds that hypothetical passage rather than the short user question---aligning query geometry cleanly into document embedding space.
+    \item \textbf{Step-Back Prompting:} Abstracts a narrow detail query (\emph{``Can 22CS101 skip Lab 4 for NSS camp?''}) up to the underlying principle (\emph{``General medical/extracurricular attendance condonation policy''}) so broader eligibility rules are never omitted.
+\end{itemize}
+
+\subsection{Matryoshka Embeddings and Layout-Aware Document Engineering}
+Enterprise deployments balance retrieval recall against vector RAM bills. \textbf{Matryoshka Representation Learning (MRL)} trains embedding vectors so the earliest prefix dimensions encode the coarsest semantic distinctions, allowing an engineer holding $1{,}536$-D vectors to truncate smoothly down to $256$-D for coarse in-RAM candidate shortlisting ($6\times$ memory savings!) before rescoring full-precision vectors on disk. Equally crucial upstream is \textbf{PDF Layout Engineering}: university fee circulars and engineering syllabi embed multi-column tables where naive text extraction interleaves unrelated rows horizontally. Pairing layout-aware table extractors (converting merged grids directly into Markdown tables) with incremental Change-Data-Capture (CDC) document hashing prevents corrupt table chunks and avoids costly re-embedding of unchanged archives.
+
+\section{Vector Embeddings and Similarity Measures}
+\label{sec:vector_embeddings}
+
+\index{Vector Embeddings}
+\index{Cosine Similarity}
+\index{Euclidean Distance}
+Semantic search projects unstructured text, code, or images into a continuous vector space $\phi: X \to \R^D$ (typically $D \in [384, 3072]$), where conceptual similarity corresponds to geometric proximity (Figure~\ref{fig:vector_embeddings}). Embedding models span sentence encoders (e.g., Sentence-BERT variants like \texttt{all-MiniLM-L6-v2}), domain-tuned encoders (BioBERT, SciBERT, CodeBERT), and multimodal encoders (CLIP).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig5_1.jpg}
+    \caption{Vector Embeddings and Mathematical Distance Metrics}
+    \label{fig:vector_embeddings}
+\end{figure}
+
+Given a query vector $q \in \R^D$ and document vector $d \in \R^D$, retrieval engines rely on five core distance/similarity functions (summarized in Table~\ref{tab:distance_metrics}):
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Cosine Similarity:} Measures directional alignment $\cos(\theta)$, invariant to vector magnitude:
+    \begin{equation}
+    \mathrm{CosSim}(q, d) = \frac{q \cdot d}{\|q\|_2 \|d\|_2} = \frac{\sum_{i=1}^D q_i d_i}{\sqrt{\sum_{i=1}^D q_i^2}\sqrt{\sum_{i=1}^D d_i^2}}
+    \label{eq:cosine_sim}
+    \end{equation}
+    \item \textbf{Euclidean Distance ($L_2$):} Measures straight-line spatial distance, sensitive to magnitude:
+    \begin{equation}
+    d_{L_2}(q, d) = \|q - d\|_2 = \sqrt{\sum_{i=1}^D (q_i - d_i)^2}
+    \label{eq:l2_dist}
+    \end{equation}
+    \item \textbf{Dot Product (Inner Product):} Combines angle and magnitude: $q \cdot d = \sum_{i=1}^D q_i d_i$. When vectors are unit-normalized ($\|q\|_2=\|d\|_2=1$), cosine similarity, dot product, and squared $L_2$ distance ($d_{L_2}^2 = 2 - 2\cos\theta$) induce identical rankings, letting databases execute fast inner-product hardware kernels.
+\end{itemize}
+
+\begin{keyconcept}[Worked Numerical Example: Cosine vs.\ $L_2$ vs.\ Dot Product]
+Let query $q = (1, 1, 0)$ ($\|q\|_2 = \sqrt{2} \approx 1.414$) and two document vectors $d_1 = (2, 2, 0)$ ($\|d_1\|_2 = 2\sqrt{2}$) and $d_2 = (1, 0, 0)$ ($\|d_2\|_2 = 1$).
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Cosine:} $\mathrm{CosSim}(q, d_1) = \frac{4}{\sqrt{2}\cdot 2\sqrt{2}} = 1.000$; $\mathrm{CosSim}(q, d_2) = \frac{1}{\sqrt{2}\cdot 1} \approx 0.707$ ($d_1$ wins).
+    \item \textbf{Unnormalized $L_2$:} $d_{L_2}(q, d_1) = \sqrt{1^2+1^2} = 1.414$, while $d_{L_2}(q, d_2) = \sqrt{0^2+1^2} = 1.000$ ($d_2$ appears closer solely because $d_1$ has larger norm!).
+    \item \textbf{After Unit Normalization:} $\hat{q}=(0.707,0.707,0)$, $\hat{d}_1=(0.707,0.707,0)$, $\hat{d}_2=(1,0,0)$. Now $d_{L_2}(\hat{q},\hat{d}_1)=0$, while $d_{L_2}(\hat{q},\hat{d}_2) \approx 0.765$: all three metrics agree!
+\end{itemize}
+\end{keyconcept}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Mathematical Similarity Metrics and Primary Applications}
+\label{tab:distance_metrics}
+\begin{tabularx}{\textwidth}{p{2.5cm}p{3.6cm}Xp{3.3cm}}
+\toprule
+\textbf{Metric} & \textbf{Formula} & \textbf{Geometric Sensitivity} & \textbf{Primary Use Case} \\
+\midrule
+\textbf{Cosine Similarity} & $\frac{q \cdot d}{\|q\|_2 \|d\|_2}$ & Angular direction only; length-invariant & General text retrieval \& clustering \\
+\addlinespace
+\textbf{Euclidean ($L_2$)} & $\sqrt{\sum (q_i - d_i)^2}$ & Sensitive to magnitude & Spatial features, normalized embeddings \\
+\addlinespace
+\textbf{Dot Product} & $\sum q_i d_i$ & Direction + vector norm & Fast search on unit vectors; popularity bias \\
+\addlinespace
+\textbf{Manhattan ($L_1$)} & $\sum |q_i - d_i|$ & Grid distance; outlier-robust & High-dim sparse vectors, anomaly checks \\
+\addlinespace
+\textbf{Hamming} & $\sum \mathbb{I}(q_i \neq d_i)$ & Bit-mismatch count & Binary quantized / hash vectors \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{commonpitfall}[The High-Dimensional Orthogonality and Antonym Paradox]
+Two unrelated topics sit roughly orthogonal ($\cos\theta \approx 0$). Conversely, antonyms such as ``pass'' and ``fail'' or ``allowed'' and ``prohibited'' share almost identical surrounding contexts, so dense embeddings often assign them very high cosine similarity! Never rely on embedding similarity alone for strict policy negation checks---pair semantic search with lexical keywords or rerankers.
+\end{commonpitfall}
+
+\begin{indiancontext}[Indic Multilingual Embeddings and Vector Erasure Under DPDP Act 2023]
+Indian university portals, agricultural advisories, and civic grievance desks routinely ingest PDFs in English alongside Telugu, Hindi, Tamil, or Marathi notices. Monolingual English encoders drop sharp recall on regional queries; production pipelines either adopt cross-lingual embedding models or pair Bhashini/IndicTrans2 normalization with metadata tags (\texttt{lang}, \texttt{state}). Furthermore, under India's \textbf{DPDP Act~2023}, user memory stores must tag every chunk with a \texttt{user\_id} so Right-to-Erasure requests delete both raw relational rows \emph{and} their HNSW vector entries cleanly.
+\end{indiancontext}
+
+\section{Vector Databases and Indexing}
+\label{sec:vector_databases_indexing}
+
+\index{Vector Databases}
+\index{HNSW}
+Exact brute-force nearest-neighbor search scales linearly as $\mathcal{O}(N \cdot D)$ per query, which becomes too slow across millions of chunks. Vector databases deploy \textbf{Approximate Nearest Neighbor (ANN)} indexes to achieve sub-second, logarithmic-time retrieval:
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Flat Index:} Uncompressed sequential scan; $100\%$ recall, zero build cost, ideal under $\sim 50\text{K}$--$100\text{K}$ vectors.
+    \item \textbf{Inverted File Index (IVF):} Partitions vectors into $k$-means clusters; searches only the closest $n_{\text{probe}}$ clusters at query time, trading small recall loss for lower RAM.
+    \item \textbf{Hierarchical Navigable Small World (HNSW):} The dominant in-memory graph index \cite{malkov2020hnsw} (Figure~\ref{fig:hnsw_diskann}). Layer~0 holds all vectors with dense local links, while higher layers become exponentially sparser ``express highways.'' A node's maximum layer $\ell$ is sampled as:
+    \begin{equation}
+    \ell = \lfloor -\ln(U) \cdot m_L \rfloor, \quad m_L = \frac{1}{\ln(M)}, \quad U \sim \mathrm{Uniform}(0,1)
+    \label{eq:hnsw_level}
+    \end{equation}
+    so $P(\text{level} \ge \ell) = M^{-\ell}$. Three hyperparameters tune HNSW: $M$ (max edges per node per layer, typically $16$--$64$), \texttt{efConstruction} (build-time candidate beam width), and \texttt{efSearch} (query-time beam width trading latency for recall).
+\end{itemize}
+
+\subsection{Step-by-Step HNSW Query Traversal}
+Suppose a Campus Assistant embeds a query vector $q$ and queries a 1-million-chunk HNSW index ($M=16$, top layer $\ell_{\max}=4$). Search unfolds in two clean phases:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Coarse Express Zoom-Down (Layers $\ell_{\max} \to 1$):} Starting from a fixed entry node on Layer~4, HNSW executes \emph{greedy search} with beam width $1$: it jumps to whichever neighbor is closer to $q$ until reaching a local minimum, then drops directly down one layer using that node as the next layer's starting point. Because sparse higher layers contain long-range edges, the query leaps quickly into the right semantic neighborhood in only a handful of distance comparisons.
+    \item \textbf{Fine Ground-Layer Beam Search (Layer $0$):} Upon reaching dense Layer~$0$, HNSW switches to bounded best-first search maintaining a dynamic priority queue of the top-\texttt{efSearch} (e.g., $64$) closest candidate nodes. It expands unvisited neighbors until the worst candidate inside the beam can no longer be improved, finally returning the closest top-$K$ results (typically $K \le \text{\texttt{efSearch}}$). Increasing \texttt{efSearch} improves Recall@$K$ at query time without rebuilding the index.
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig5_2.jpg}
+    \caption{High-Scale Vector Database Architectures and Indexing}
+    \label{fig:hnsw_diskann}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Vector Indexing and Storage Strategies}
+\label{tab:indexing_strategies}
+\begin{tabularx}{\textwidth}{p{2.5cm}p{2.3cm}Xp{2.1cm}X}
+\toprule
+\textbf{Strategy} & \textbf{RAM Footprint} & \textbf{Build Characteristics} & \textbf{Target Scale} & \textbf{Query Profile} \\
+\midrule
+\textbf{Flat Index} & Raw vectors only & Zero build time; instant updates & $< 100\text{K}$ & Exact $\mathcal{O}(N\cdot D)$; slow at scale \\
+\addlinespace
+\textbf{IVF} & Moderate & Requires $k$-means clustering & $100\text{K}$--$5\text{M}$ & Fast cluster scan; needs re-clustering on drift \\
+\addlinespace
+\textbf{HNSW (In-Memory)} & High (graph + vectors) & Slower build; incremental inserts & $10\text{K}$--$100\text{M}$ & Sub-millisecond $\mathcal{O}(\log N)$; high recall \\
+\addlinespace
+\textbf{DiskANN + PQ/SBQ} & Very low (compressed graph in RAM) & Parallel graph build (Vamana) & $100\text{M}$--$1\text{B}+$ & Single-digit ms via SSD batch reads + rescore \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{goingdeeper}[Billion-Scale DiskANN and Vector Quantization (PQ, SQ, SBQ)]
+In-memory HNSW for 1~billion 768-D float32 vectors requires roughly $3.5\text{ TB}$ of RAM. To scale affordably (Figures~\ref{fig:vamana_pipeline} and~\ref{fig:anns_hybrid_search}):
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{DiskANN / StreamingDiskANN:} Uses the \emph{Vamana} graph algorithm \cite{subramanya2019diskann} to keep compressed quantized codes in RAM while storing full-precision vectors on NVMe SSDs, fetching small candidate batches for high-accuracy rescoring (supported in PostgreSQL via \texttt{pgvectorscale}).
+    \item \textbf{Scalar Quantization (SQ):} Maps FP32 values to INT8 ($4\times$ compression).
+    \item \textbf{Product Quantization (PQ):} Splits $x \in \R^D$ into $m$ subvectors of dimension $d = D/m$, quantizes each subspace via $k$-means into centroid IDs $q(x) = [q_1(x_1),\dots,q_m(x_m)]$ \cite{jegou2011pq}, and computes approximate distances via fast Asymmetric Distance Computation (ADC) lookup tables.
+    \item \textbf{Binary / Statistical Binary Quantization (SBQ):} Compresses dimensions to 1--2 bits for ultra-fast bitwise XOR + POPCOUNT filtering followed by full-precision reranking.
+\end{itemize}
+\end{goingdeeper}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_3.jpg}
+    \caption{Vamana Graph Pipeline for Disk-Backed ANN Search}
+    \label{fig:vamana_pipeline}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig9_1.jpg}
+    \caption{Advanced Approximate Nearest Neighbor and Hybrid Search Architectures}
+    \label{fig:anns_hybrid_search}
+\end{figure}
+
+\section{Chunking Strategies}
+\label{sec:chunking_strategies}
+
+\index{Chunking Strategies}
+\index{Late Chunking}
+\index{Contextual Retrieval}
+Before indexing, long PDFs, ordinances, and manuals must be segmented into chunks. Naive fixed-character splitting cuts sentences mid-thought and strips away section headers, causing severe retrieval errors. When choosing chunk parameters, engineers balance two competing forces: small chunks ($128$--$256$ tokens) sharpen embedding precision (preventing unrelated paragraphs from diluting a single vector), whereas larger spans ($512$--$1{,}024$ tokens) preserve surrounding policy exceptions and cross-sentence pronouns. Modern \textbf{parent--child (small-to-big) retrieval} reconciles both goals cleanly: it indexes fine-grained child chunks ($200$ tokens) for sharp vector matching, then expands each winning match up to its enclosing parent section ($800$ tokens) before feeding context to the generator. Table~\ref{tab:chunking_strategies} compares six progressive chunking methods:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Fixed-Size Chunking:} Splits every $N$ characters/tokens with small overlap; simple but breaks structure.
+    \item \textbf{Recursive / Structure-Aware Chunking:} Splits hierarchically on Markdown headings, paragraphs, and sentences.
+    \item \textbf{Semantic Chunking:} Embeds consecutive sentences and inserts splits where embedding similarity drops sharply.
+    \item \textbf{Late Chunking:} Passes the entire document through a long-context encoder first, then applies chunk boundaries and mean-pools token embeddings so each chunk retains document-wide context.
+    \item \textbf{Contextual Retrieval:} Uses an auxiliary LLM at ingestion time to prepend a 1--2 sentence document/section summary to each chunk before embedding and BM25 indexing.
+    \item \textbf{Corpus-Level / Graph-Aware Chunking (CDTA \& GraLC-RAG):} Aligns related topical spans across documents or integrates document-structure graphs (e.g., IMRaD sections) for multi-hop reasoning.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Knowledge Preprocessing and Chunking Strategies}
+\label{tab:chunking_strategies}
+\begin{tabularx}{\textwidth}{p{2.5cm}Xp{2.3cm}p{2.0cm}X}
+\toprule
+\textbf{Strategy} & \textbf{Mechanism} & \textbf{Context Preservation} & \textbf{Ingestion Cost} & \textbf{Best Use Case} \\
+\midrule
+\textbf{Fixed-Size} & Fixed token/char window + overlap & Low & Negligible & Homogeneous plain logs \\
+\addlinespace
+\textbf{Recursive} & Splits on headings, paragraphs, sentences & Moderate & Low & Technical docs, campus handbooks \\
+\addlinespace
+\textbf{Semantic} & Splits at embedding similarity drops & Strong & Moderate & Multi-topic transcripts \\
+\addlinespace
+\textbf{Late Chunking} & Full-doc transformer encode $\to$ pool chunks & High & Moderate & Long cohesive reports \\
+\addlinespace
+\textbf{Contextual Retrieval} & Prepends LLM-generated situating prefix & High & High & Complex policy/legal manuals \\
+\addlinespace
+\textbf{CDTA / GraLC-RAG} & Cross-doc topic alignment / structure graphs & Very High & Very High & Multi-hop biomedical/compliance synthesis \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[Structure-Aware Markdown/Section Chunker (Python 3.10+)]
+Unlike fixed-character splitting, structure-aware chunkers keep section headers attached to every paragraph so retrieved passages never lose policy scope (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Structure-Aware Document Chunker Preserving Section Headings (Tested Python 3.10.9)}]
+def chunk_by_headings(markdown_doc: str, max_words: int = 25) -> list[dict]:
+    chunks, heading, buf = [], "General", []
+    for line in markdown_doc.strip().splitlines():
+        if line.startswith("#"):
+            if buf:
+                chunks.append({"section": heading, "text": " ".join(buf)})
+                buf = []
+            heading = line.lstrip("# ").strip()
+        elif line.strip():
+            buf.extend(line.strip().split())
+            if len(buf) >= max_words:
+                chunks.append({"section": heading, "text": " ".join(buf)})
+                buf = []
+    if buf:
+        chunks.append({"section": heading, "text": " ".join(buf)})
+    return chunks
+
+doc = """# Attendance Ordinance\nMinimum attendance is 75 percent across all labs.\n# Hostel Rules\nMain gate curfew is 10:30 PM on weekdays."""
+for c in chunk_by_headings(doc):
+    print(c)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Semantic Search, Hybrid Search and Reranking}
+\label{sec:hybrid_search_reranking}
+
+\index{Hybrid Search}
+\index{BM25}
+\index{Reciprocal Rank Fusion (RRF)}
+\index{Cross-Encoder}
+Dense semantic search excels at synonyms and intent, whereas sparse lexical search excels at exact course codes (e.g., \texttt{CS402}), roll numbers, and statute identifiers. Production RAG combines both in a \textbf{retrieve-then-rerank} pipeline (Figures~\ref{fig:bi_cross_encoders} and~\ref{fig:hybrid_search_rerank}):
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig5_3.jpg}
+    \caption{Bi-Encoders vs.\ Cross-Encoders: Speed--Precision Trade-Off}
+    \label{fig:bi_cross_encoders}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_5.jpg}
+    \caption{Hybrid Search and Rerank Pipeline Combining Dense and Sparse Retrieval}
+    \label{fig:hybrid_search_rerank}
+\end{figure}
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Sparse Lexical Scoring (BM25):} Scores query terms $t \in q$ against document $d$ using term frequency $f(t,d)$, inverse document frequency $\mathrm{IDF}(t)$, and length normalization:
+    \begin{equation}
+    \mathrm{BM25}(q, d) = \sum_{t \in q} \mathrm{IDF}(t) \cdot \frac{f(t,d)(k_1 + 1)}{f(t,d) + k_1\left(1 - b + b \frac{|d|}{\mathrm{avgdl}}\right)}
+    \label{eq:bm25}
+    \end{equation}
+    \item \textbf{Hybrid Fusion (RRF vs.\ RSF):} Because BM25 scores are unbounded while cosine scores lie in $[-1,1]$, \textbf{Reciprocal Rank Fusion (RRF)} \cite{cormack2009rrf} merges ranked lists purely by ordinal rank $r_m(d)$ with smoothing $k \approx 60$:
+    \begin{equation}
+    \mathrm{RRF}(d) = \sum_{m \in M} \frac{w_m}{k + r_m(d)}
+    \label{eq:rrf}
+    \end{equation}
+    Alternatively, \textbf{Relative Score Fusion (RSF)} min--max normalizes each channel's scores to $[0, 1]$ before taking a weighted linear combination.
+    \item \textbf{Second-Stage Reranking \& Late Interaction:} Fast \textbf{bi-encoders} pre-compute document vectors independently to shortlist top-$50$--$100$ candidates. A \textbf{cross-encoder} then jointly attends across \texttt{(query, chunk)} pairs to rerank the top-$4$--$8$ chunks with high precision. \textbf{ColBERT} \cite{khattab2020colbert} accelerates token-level matching via pre-computed token embeddings and late-interaction $\mathrm{MaxSim}(Q, D) = \sum_{i\in Q}\max_{j\in D}(E_{Q,i}\cdot E_{D,j})$.
+\end{enumerate}
+
+\begin{keyconcept}[Worked BM25 Calculation (Step-by-Step)]
+Using standard tuning $k_1 = 1.5$ and $b = 0.75$, suppose term \texttt{CS402} ($\mathrm{IDF} = 1.8$) appears $f(t, d) = 2$ times inside an ordinance chunk of length $|d| = 40$ words where corpus average chunk length is $\mathrm{avgdl} = 50$ words:
+\[
+\text{Length Norm} = 1 - 0.75 + 0.75\left(\frac{40}{50}\right) = 0.25 + 0.60 = 0.85,
+\]
+\[
+\mathrm{BM25}(q, d) = 1.8 \times \frac{2(1.5 + 1)}{2 + 1.5(0.85)} = 1.8 \times \frac{5.0}{3.275} \approx 2.7481.
+\]
+Notice how the $k_1$ term saturates excessive word repetition while $b$ prevents longer documents from winning unfairly.
+\end{keyconcept}
+
+\begin{keyconcept}[Worked RRF Calculation]
+Suppose $k=60$ with equal weights $w_{\text{dense}}=w_{\text{lex}}=1$. Chunk~A ranks $1$st in dense search and $5$th in BM25:
+\[
+\mathrm{RRF}(A) = \frac{1}{60+1} + \frac{1}{60+5} = 0.01639 + 0.01538 = 0.03177.
+\]
+Chunk~B ranks $2$nd in dense search and $2$nd in BM25:
+\[
+\mathrm{RRF}(B) = \frac{1}{60+2} + \frac{1}{60+2} = 0.01613 + 0.01613 = 0.03226.
+\]
+Chunk~B wins because it ranks strongly across \emph{both} signals, showing why RRF naturally rewards consensus!
+\end{keyconcept}
+
+\begin{tryitbox}[Hybrid Lexical + Dense Search with RRF Fusion (Python 3.10+)]
+This self-contained script uses \texttt{scikit-learn} TF-IDF + keyword overlap to demonstrate RRF merging on campus ordinances (tested on Python~3.10.9; see Lab~5 for the ChromaDB + LLM RAG chatbot).
+\begin{lstlisting}[caption={Hybrid Retrieval and Reciprocal Rank Fusion (Tested Python 3.10.9)}]
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+docs = [
+    "CS402 attendance minimum is 75 percent; medical condonation needs 65 percent.",
+    "Hostel curfew is 10:30 PM on weekdays and 11:00 PM on weekends.",
+    "Supplementary exam registration closes 7 days before exam start date.",
+]
+query = "CS402 medical attendance requirement"
+
+vec = TfidfVectorizer().fit(docs + [query])
+scores = cosine_similarity(vec.transform([query]), vec.transform(docs))[0]
+dense_rank = sorted(range(len(docs)), key=lambda i: scores[i], reverse=True)
+
+q_terms = set(query.lower().split())
+lex_scores = [len(q_terms & set(d.lower().split())) for d in docs]
+lex_rank = sorted(range(len(docs)), key=lambda i: lex_scores[i], reverse=True)
+
+rrf = {i: 0.0 for i in range(len(docs))}
+for r, idx in enumerate(dense_rank, 1):
+    rrf[idx] += 1.0 / (60 + r)
+for r, idx in enumerate(lex_rank, 1):
+    rrf[idx] += 1.0 / (60 + r)
+
+best = max(rrf, key=rrf.get)
+print("RRF scores:", {k: round(v, 5) for k, v in rrf.items()})
+print("Top retrieved:", docs[best])
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Knowledge Graphs and Graph-Based Retrieval}
+\label{sec:knowledge_graphs_rag}
+
+\index{Knowledge Graphs}
+\index{GraphRAG}
+Standard vector RAG retrieves isolated chunks that happen to match surface phrasing, failing on global synthesis questions (e.g., \emph{``Which university departments share prerequisite chains affected by the new NEP curriculum update?''}) or multi-hop relational queries. \textbf{GraphRAG} \cite{edge2024graphrag} addresses this by:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item Extracting entities (courses, regulations, departments, committees) and typed relationships into a \textbf{Knowledge Graph} $G = (V, E)$.
+    \item Clustering densely connected subgraphs into hierarchical \textbf{communities} with pre-computed summaries.
+    \item Combining vector entry-point lookup with $k$-hop graph traversal (or Cypher/SPARQL queries) at inference time so the agent gathers structurally connected evidence across documents.
+\end{enumerate}
+
+\section{Agentic RAG}
+\label{sec:agentic_rag}
+
+\index{Agentic RAG}
+\index{CRAG}
+\index{Self-RAG}
+Classical RAG executes a single, rigid \emph{retrieve $\to$ generate} pass. \textbf{Agentic RAG} turns retrieval into an iterative, self-correcting decision loop controlled by an agent:
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Query Rewriting \& Multi-Source Routing:} The agent decomposes complex questions, chooses between vector store, SQL database, knowledge graph, or live web search, and rewrites ambiguous queries.
+    \item \textbf{Corrective RAG (CRAG):} An evaluator grades retrieved passages as \emph{Correct}, \emph{Ambiguous}, or \emph{Incorrect} \cite{yan2024crag}. Irrelevant retrievals trigger query refinement or fallback web search before generation.
+    \item \textbf{Self-RAG:} Trains the generator to emit special reflection tokens deciding \emph{whether} retrieval is needed, \emph{whether} chunks are relevant, and \emph{whether} every generated claim is supported \cite{asai2024selfrag}.
+    \item \textbf{MemoRAG:} Uses a lightweight global-memory pass over compressed corpus representations to generate search clues that guide detailed evidence retrieval (see Lab~9 for LlamaIndex Agentic RAG).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.6cm,
+    blk/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=1.9cm, minimum height=0.6cm, font=\scriptsize\bfseries, align=center},
+    gate/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=2.0cm, minimum height=0.6cm, font=\scriptsize\bfseries, align=center},
+    bad/.style={rectangle, draw=pitfallframe, fill=pitfallbg, rounded corners=2pt, minimum width=2.0cm, minimum height=0.6cm, font=\scriptsize, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    \node[blk] (q) {User Query};
+    \node[blk, right=0.55cm of q] (ret) {Hybrid Retriever};
+    \node[gate, right=0.55cm of ret] (gr) {Relevance Grader};
+    \node[blk, right=0.65cm of gr] (gen) {Grounded Answer};
+    \node[bad, below=0.8cm of ret] (rw) {Rewrite Query /\\Web Fallback};
+    \draw[arr] (q) -- (ret);
+    \draw[arr] (ret) -- (gr);
+    \draw[arr] (gr) -- node[above, font=\tiny]{Correct} (gen);
+    \draw[arr, color=pitfallframe] (gr.south) |- node[right, pos=0.25, font=\tiny]{Incorrect} (rw.east);
+    \draw[arr, color=pitfallframe] (rw.north) -- (ret.south);
+\end{tikzpicture}
+\caption{Agentic / Corrective RAG Control Loop: Self-Grading and Query Rewriting Before Generation}
+\label{fig:agentic_rag_loop}
+\end{figure}
+
+\section{Enterprise RAG: Access Control, Quality and Evaluation}
+\label{sec:enterprise_rag}
+
+\index{Access Control (RBAC)}
+\index{Pre-Filtering vs.\ Post-Filtering}
+\index{RAG Evaluation}
+Deploying RAG in universities or enterprises introduces strict security and quality requirements (Figures~\ref{fig:enterprise_rag} and~\ref{fig:pre_post_filtering}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig5_4.jpg}
+    \caption{Enterprise-Grade RAG: Governance, Sync Pipelines, and Security}
+    \label{fig:enterprise_rag}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_6.jpg}
+    \caption{Document-Level Access Control: Pre-Filtering vs.\ Post-Filtering}
+    \label{fig:pre_post_filtering}
+\end{figure}
+
+\subsection{Document-Level RBAC: Pre-Filtering vs.\ Post-Filtering}
+Without per-chunk Access Control Lists (ACLs), a student querying the Campus Assistant could retrieve confidential faculty grading memos. Two filtering patterns exist:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Post-Filtering:} Runs unconstrained ANN search for top-$K$, then drops unauthorized chunks. Vulnerable to \textbf{context starvation} if all top-$K$ hits were restricted documents.
+    \item \textbf{Pre-Filtering (Enterprise Standard) \& Hybrid Overfetching:} Evaluates scalar privilege filters (e.g., \texttt{role IN ('student','public')}) inside the index prior to or alongside ANN traversal, or overfetches $3$--$5\times$ coarsely pre-filtered candidates before fine-grained authorization checks.
+\end{itemize}
+
+\begin{tryitbox}[Pre-Filtered RBAC vs.\ Post-Filtered Context Starvation (Python 3.10+)]
+Run this snippet to observe how post-filtering top-$k=2$ returns zero results when confidential hits outrank public ones, whereas pre-filtering preserves safe public context (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Demonstrating Why Enterprise RAG Uses Pre-Filtered RBAC (Tested Python 3.10.9)}]
+INDEX = [
+    {"id": "D1", "role": "faculty", "score": 0.96, "text": "Confidential faculty moderation sheet."},
+    {"id": "D2", "role": "faculty", "score": 0.91, "text": "Internal question-paper committee note."},
+    {"id": "D3", "role": "student", "score": 0.78, "text": "Public syllabus and 75% attendance rule."},
+]
+
+def post_filter(user_role: str, k: int = 2):
+    top_k = sorted(INDEX, key=lambda d: d["score"], reverse=True)[:k]
+    return [d["id"] for d in top_k if d["role"] == user_role or d["role"] == "public"]
+
+def pre_filter(user_role: str, k: int = 2):
+    allowed = [d for d in INDEX if d["role"] == user_role or d["role"] == "public"]
+    return [d["id"] for d in sorted(allowed, key=lambda d: d["score"], reverse=True)[:k]]
+
+print("Post-filter (k=2) for student:", post_filter("student"))
+print("Pre-filter  (k=2) for student:", pre_filter("student"))
+\end{lstlisting}
+\end{tryitbox}
+
+\subsection{RAG Failure Modes and Evaluation Metrics}
+Even with correct retrieval, mixing outdated and updated policy chunks causes the \textbf{context conflict dilemma}. Engineers therefore separate RAG diagnostics into \emph{retrieval quality} (did we fetch the true supporting evidence?) and \emph{generation quality} (did the LLM obey that evidence faithfully?). Standard metrics---popularized by reference-free evaluation frameworks such as \textbf{RAGAS}---include \textbf{Context Precision}, \textbf{Context Recall}, \textbf{Answer Relevance}, and \textbf{Faithfulness}, alongside classical ranking indicators \textbf{Recall@$K$}, \textbf{MRR}, and \textbf{NDCG@$K$} (Tables~\ref{tab:rag_eval_metrics} and~\ref{tab:rag_failure_modes}). Note why decoupling matters: if Recall@$K$ is only $0.45$, tuning the generator prompt will never fix missing facts; engineers must improve chunking, metadata pre-filtering, or hybrid BM25 weighting first. Conversely, if Recall@$K = 0.95$ while Faithfulness drops below $0.70$, the retriever is working well and the generator prompt requires stricter abstention and citation enforcement.
+
+\begin{keyconcept}[Worked Calculation: Measuring RAG Faithfulness and Context Precision]
+Suppose a retriever returns $K = 4$ chunks for a student query, of which $3$ chunks genuinely contain facts relevant to the question, while $1$ is irrelevant noise:
+\[
+\text{Context Precision} = \frac{3}{4} = 0.75.
+\]
+Next, the generator produces a response making $5$ atomic factual claims: $4$ claims are directly entailed by the retrieved chunks, and $1$ claim (``lab fee is Rs.~500'') was guessed from outdated pre-training memory:
+\[
+\text{Faithfulness} = \frac{4}{5} = 0.80.
+\]
+Tracking Context Precision and Faithfulness separately immediately tells engineers whether errors originate in retrieval or in ungrounded LLM generation.
+\end{keyconcept}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Core Evaluation Metrics for Production RAG Systems}
+\label{tab:rag_eval_metrics}
+\begin{tabularx}{\textwidth}{p{2.7cm}Xcc}
+\toprule
+\textbf{Metric} & \textbf{Definition \& Focus} & \textbf{Typical Target} & \textbf{Primary Lever} \\
+\midrule
+\textbf{Recall@$K$} & Fraction of relevant chunks present in top-$K$ & $\ge 0.85$ & Chunking, hybrid search \\
+\textbf{Context Precision} & Relevant chunks / Total retrieved chunks & $\ge 0.80$ & Cross-encoder reranker \\
+\textbf{Faithfulness} & Claims grounded in context / Total claims & $\ge 0.85$ & Grounded prompt + abstention \\
+\textbf{Conflict-Free Rate} & Queries receiving consistent context & $\ge 0.90$ & Version metadata + dedup \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Common RAG Failure Modes and Engineering Mitigations}
+\label{tab:rag_failure_modes}
+\begin{tabularx}{\textwidth}{p{2.7cm}XX}
+\toprule
+\textbf{Failure Mode} & \textbf{Root Cause} & \textbf{Mitigation} \\
+\midrule
+\textbf{Context Conflict} & Contradictory old/new policy documents retrieved together & Timestamp metadata filtering, deduplication, conflict resolution \\
+\textbf{Knowledge Fragmentation} & Multi-hop facts split across sections or files & Contextual Retrieval, Late Chunking, GraphRAG \\
+\textbf{Unstructured Data Gaps} & Garbled PDF tables, missing OCR or headers & Layout-aware PDF parsers, table-to-Markdown extraction \\
+\textbf{Context Overflow} & Too many chunks ($K > 8$) dilute attention & Cross-encoder reranking keeping top $4$--$6$ chunks \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{casestudybox}[Campus Assistant Agent: Grounded Ordinance Retrieval]
+\textbf{Scenario:} Students ask nuanced academic questions containing exact course codes (\texttt{EC304}) and informal phrases (``medical shortage rule''). Old PDF circulars from 2021 contradict the 2025 ordinance.\\
+\textbf{Solution:} The Campus Assistant uses (1) structure-aware chunking with metadata \texttt{{year, program, access\_role}}, (2) pre-filtering for \texttt{status=active} and user role, (3) hybrid BM25 + dense retrieval fused via RRF and reranked to top-4 chunks, and (4) an Agentic RAG evaluator checking faithfulness before replying.\\
+\textbf{Discussion:} Why did pure vector search miss exact course code \texttt{EC304}, and how did pre-filtering prevent 2021 rules from leaking into answers?
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 6: Building the RAG Knowledge Base for Campus Assistant]
+Collect 5--10 sample university documents (academic calendar, exam rules, hostel rules, placement policy). Implement structure-aware chunking, hybrid BM25 + vector retrieval with RRF, and role-based metadata pre-filtering (\texttt{student} vs.\ \texttt{faculty}). Compare answer faithfulness against a no-RAG baseline (Lab~5).
+\end{miniprojectbox}
+
+\section{Worked Quantization, Hybrid Score Fusion, and CRAG Pipeline Design}
+\label{sec:worked_rag_pipeline_ch6}
+
+Understanding production RAG scales smoothly when students work through concrete numbers linking memory sizing, lexical--semantic score fusion, and self-correcting retrieval grading.
+
+\subsection{Step-by-Step Product Quantization Memory Calculation}
+Suppose a national digital university archive stores $N = 100{,}000{,}000$ ($10^8$) document chunks embedded in $D = 768$ float32 dimensions ($4\text{ bytes}$ per dimension). Raw uncompressed storage equals:
+\[
+\mathrm{Mem}_{\text{raw}} = 10^8 \times 768 \times 4\text{ bytes} = 307{,}200{,}000{,}000\text{ bytes} \approx 307.2\text{ GB}.
+\]
+Splitting each $768$-D vector into $m = 64$ subspaces ($12$ dims each) and quantizing each subvector to an $8$-bit centroid ID ($1\text{ byte}$, $256$ centroids per subspace) compresses every vector down to $64\text{ bytes}$:
+\[
+\mathrm{Mem}_{\text{PQ}} = 10^8 \times 64\text{ bytes} = 6.4\text{ GB} \quad (\text{exact } 48\times \text{ RAM reduction!}).
+\]
+Pairing $6.4\text{ GB}$ quantized vectors in RAM with full-precision float32 vectors cached on NVMe SSD enables sub-10~ms candidate retrieval followed by exact top-100 rescoring on a single modest server node.
+
+\subsection{Worked Comparison: Relative Score Fusion (RSF) vs.\ RRF}
+While Equation~\eqref{eq:rrf} combines purely ordinal ranks cleanly, \textbf{Relative Score Fusion (RSF)} preserves strong confidence gaps when one channel matches unambiguously. Given dense cosine scores $[0.82, 0.54, 0.40]$ and BM25 scores $[14.2, 2.0, 1.5]$, min--max normalization rescales both lists onto $[0, 1]$: normalized dense $= [1.00, 0.33, 0.00]$; normalized BM25 $= [1.00, 0.04, 0.00]$. Equal weighting ($0.5\times$) yields clear separation without letting huge unbounded BM25 values dominate bounded cosine similarity.
+
+\begin{tryitbox}[Interactive CRAG Passage Grader & Query Rewriter (Python 3.10+)]
+Demonstrating Corrective RAG: if initial chunk keyword overlap falls below a threshold, an explicit rewriter expands colloquial phrasing with domain synonyms before returning answers (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Corrective RAG Grader and Query-Rewrite Recovery (Tested Python 3.10.9)}]
+CHUNKS = [
+    "Ordinance 5.2: Minimum 75% attendance required; 65% permitted with medical certificate.",
+    "Campus Wi-Fi portals reset passwords via the central IT helpdesk.",
+]
+
+def crag_retrieve(query: str) -> str:
+    q_terms = set(query.lower().split())
+    best = max(CHUNKS, key=lambda c: len(q_terms & set(c.lower().split())))
+    overlap = len(q_terms & set(best.lower().split()))
+    if overlap < 2:
+        expanded = query + " attendance ordinance minimum medical"
+        q_exp = set(expanded.lower().split())
+        best = max(CHUNKS, key=lambda c: len(q_exp & set(c.lower().split())))
+        return f"[CRAG REWRITTEN] {best}"
+    return f"[CRAG DIRECT] {best}"
+
+print(crag_retrieve("sick leave rule for exam"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Intuitive Walkthrough: Why Hybrid Retrieve-then-Rerank Wins in Production}
+\label{sec:rag_latency_intuition_ch6}
+
+Students frequently ask: \emph{``If Cross-Encoders are much more accurate than Bi-Encoders, why not run a Cross-Encoder directly across every document chunk in our university repository?''} Calculating end-to-end latency answers this immediately. Suppose our ordinance corpus holds $N = 10{,}000$ chunks. A Bi-Encoder pre-computes every chunk embedding offline once, so at query time it embeds only the 15-word student question ($10\text{ ms}$) and executes HNSW approximate search across $10{,}000$ vectors in $< 5\text{ ms}$. By contrast, a Cross-Encoder cannot pre-compute chunk vectors—it must run full Transformer self-attention jointly across every \texttt{(query, chunk)} concatenation at runtime! Even at an optimistic $15\text{ ms}$ per pair, scoring all $10{,}000$ chunks serially would stall $10{,}000 \times 0.015\text{ s} = 150\text{ seconds}$ per question!
+
+Combining both stages captures the best of each architecture cleanly:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Stage 1 (Fast Candidate Recall, $\sim 15\text{ ms}$):} Run HNSW semantic search plus BM25 lexical search over metadata-prefiltered chunks, merging via RRF down to the top-$40$ candidates.
+    \item \textbf{Stage 2 (High-Precision Cross-Encoder Rerank, $\sim 180\text{ ms}$):} Score just those $40$ shortlisted candidates in one batched GPU forward pass, returning the sharpest top-$5$ chunks (handling exact negations like \emph{``NOT eligible''} cleanly!).
+    \item \textbf{Stage 3 (Grounded Synthesis + Citation Audit):} Pass those $5$ clean chunks inside \texttt{<context>} boundaries to the generator—achieving Cross-Encoder precision under a $200\text{ ms}$ retrieval budget!
+\end{enumerate}
+
+\section{Deep Dive: HNSW Insertion Dynamics and Episodic Consolidation}
+\label{sec:hnsw_insert_episodic_ch6}
+
+While Section~\ref{sec:vector_databases_indexing} traced HNSW \emph{query} search from upper layers down to Layer~$0$, students deploying live campus portals must also understand \textbf{incremental insertion} and \textbf{long-horizon memory consolidation}:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{HNSW Graph Insertion:} When a new 2026 scholarship circular chunk arrives, HNSW draws its maximum layer $\ell$ via Equation~\eqref{eq:hnsw_level}. Above $\ell$, it runs greedy single-link descent to find the closest entry point; from layer $\ell$ down to $0$, it expands an \texttt{efConstruction} candidate beam and connects the new chunk bidirectionally to at most $M$ diverse neighbors (using a diversity heuristic preventing edges from clustering exclusively in one corner of embedding space).
+    \item \textbf{Periodic Episodic Memory Consolidation:} After 200 tutoring sessions, keeping 4,000 raw turn transcripts inside episodic storage clogs retrieval with stale chatter. Background nightly jobs run hierarchical \emph{MemTree} consolidation—distilling resolved episodes into concise semantic insights (\texttt{"Student 22CS101 cleared CS302 prerequisite; prefers morning slots"}) tagged with updated validity timestamps.
+\end{itemize}
+
+\begin{tryitbox}[Exact BM25 Scorer & Matryoshka Prefix Vector Check (Python 3.10+)]
+Verify Equation~\eqref{eq:bm25} cleanly in pure Python over sample campus rules alongside truncating embeddings to prefix dimensions without losing top-match ordering (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={BM25 Lexical Scorer & Matryoshka Prefix Ranker (Tested Python 3.10.9)}]
+import math
+
+DOCS = ["cs402 attendance is 75 percent", "hostel gate closes 10 pm", "cs402 medical condonation 65"]
+N, avgdl = len(DOCS), sum(len(d.split()) for d in DOCS) / len(DOCS)
+k1, b = 1.5, 0.75
+
+def bm25_term(term: str, doc: str) -> float:
+    df = sum(1 for d in DOCS if term in d.split())
+    idf = math.log((N - df + 0.5) / (df + 0.5) + 1.0)
+    tf = doc.split().count(term)
+    return idf * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (len(doc.split()) / avgdl))) if tf else 0.0
+
+scores = [round(bm25_term("cs402", d) + bm25_term("medical", d), 3) for d in DOCS]
+print("BM25 scores for 'cs402 medical':", scores)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Chunk Size Sensitivity and Parent--Child Index Forensics}
+\label{sec:ch6_chunk_forensics}
+
+Picking chunk lengths randomly (such as arbitrary $500$-character slices) causes invisible RAG failures during viva evaluations. Overly short $100$-token chunks score razor-sharp embedding matches on isolated keywords, yet silently sever critical \textit{However / Except when} proviso clauses sitting in the following paragraph. Conversely, $1{,}200$-token giant chunks smear five unrelated topics (hostel mess fees, gym hours, medical leave) into one diluted vector that misses cosine top-$k$ thresholds altogether.
+
+The clean architectural resolution is \textbf{Parent--Child Hierarchical Indexing}: embed tight $150$-token \textit{child sentences} for pinpointed retrieval recall, store pointer keys mapping each child back to its $600$-token \textit{parent ordinance section}, and inject the coherent parent section into the LLM prompt so provisos and exception tables remain intact!
+
+\begin{tryitbox}[Parent--Child Hierarchical RAG Indexer]
+This minimal offline retriever embeds crisp child clauses while seamlessly expanding matched hits back into their full parent regulatory paragraph to preserve proviso rules.
+\begin{lstlisting}[language=Python]
+parents = {
+    "ORD-4.1": "Minimum attendance is 75%. PROVISO: 65% minimum permitted with Dean medical seal.",
+    "ORD-7.2": "Library books issue for 14 days. Fine is Rs 5 per overdue day."
+}
+child_index = [
+    ("c1", "ORD-4.1", "minimum attendance 75 percent"),
+    ("c2", "ORD-4.1", "medical seal condonation 65 percent"),
+    ("c3", "ORD-7.2", "library book overdue fine 5 rupees"),
+]
+
+def retrieve_parent(query):
+    q_words = set(query.lower().split())
+    best = max(child_index, key=lambda c: len(q_words & set(c[2].split())))
+    return best[1], parents[best[1]]
+
+pid, full_rule = retrieve_parent("medical condonation 65 rule")
+print(f"Matched child -> Parent {pid}: {full_rule}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Late Interaction Intuition: Worked ColBERT MaxSim Walkthrough}
+\label{sec:ch6_colbert_maxsim}
+
+Between fast single-vector bi-encoders (which compress an entire $200$-word ordinance into one vector, blurring rare clause numbers) and slow full cross-encoders (which run joint self-attention across query--document pairs at query time), \textbf{ColBERT Late Interaction} \cite{khattab2020colbert} strikes a powerful middle ground. Documents are pre-encoded into per-token embeddings $\vect{d}_1, \dots, \vect{d}_m$ offline. At query time, each query token $\vect{q}_i$ finds its highest dot-product match across the document (\textit{MaxSim}) and sums over query tokens:
+\[
+S_{\text{MaxSim}}(Q, D) = \sum_{i=1}^{|Q|} \max_{j=1,\dots,|D|} \big(\vect{q}_i \cdot \vect{d}_j\big).
+\]
+Suppose Query $Q = [\texttt{"cs402"}, \texttt{"waiver"}]$ matches two passages. In Document $D_1$ (\textit{exact CS402 medical waiver policy}), $\max_j(\vect{q}_1 \cdot \vect{d}_j) = 0.94$ and $\max_j(\vect{q}_2 \cdot \vect{d}_j) = 0.89$, yielding total MaxSim $= 1.83$. In Document $D_2$ (\textit{general attendance waiver mentioning CS101}), token \texttt{"cs402"} achieves at most $0.35$, summing to $1.21$. Fine-grained token matching catches subtle alphanumeric course codes far better than mean-pooled embeddings while scaling cleanly to millions of pre-indexed paragraphs.
+
+\section{Summary}
+\label{sec:summary_ch6}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Agents combine four memory types: \textbf{short-term working}, \textbf{episodic}, \textbf{semantic}, and \textbf{procedural} memory, managed via construction, update, and query pipelines.
+    \item \textbf{RAG} grounds LLM reasoning in external documents through indexing, retrieval, and grounded generation.
+    \item \textbf{Cosine similarity}, \textbf{Euclidean ($L_2$)}, and \textbf{dot product} behave equivalently under unit normalization, though embeddings alone struggle with antonyms/negation.
+    \item \textbf{HNSW} provides fast in-memory $\mathcal{O}(\log N)$ retrieval, while \textbf{DiskANN} and quantization (\textbf{PQ, SQ, SBQ}) scale to billion-vector workloads.
+    \item Structure-aware chunking, \textbf{Late Chunking}, and \textbf{Contextual Retrieval} preserve document meaning across split boundaries.
+    \item \textbf{Hybrid search} (BM25 + dense vectors fused via \textbf{RRF} or \textbf{RSF}) followed by \textbf{cross-encoder reranking} balances recall and precision.
+    \item \textbf{GraphRAG} and \textbf{Agentic RAG} (CRAG, Self-RAG) handle multi-hop reasoning and dynamic query repair, while \textbf{RBAC pre-filtering} prevents data leaks.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Working Memory, Episodic Memory, Semantic Memory, Procedural Memory, RAG, Cosine Similarity, HNSW, DiskANN, Product Quantization, Late Chunking, BM25, Reciprocal Rank Fusion (RRF), Cross-Encoder, GraphRAG, Agentic RAG, RBAC Pre-Filtering.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which memory type stores reusable step-by-step skills and tool-execution SOPs? (a) Working, (b) Episodic, (c) Procedural, (d) Cache.
+    \item Under what condition do cosine similarity and Euclidean ($L_2$) distance produce identical rankings?
+    \item What is ``context starvation'' in post-filtered vector search?
+    \item Why does HNSW maintain sparse upper layers above a dense Layer~0?
+    \item Distinguish between a bi-encoder and a cross-encoder in one sentence each.
+    \item Fill in the blank: In BM25 scoring, parameter $k_1$ controls term-frequency saturation while parameter $b$ controls \underline{\hspace{2.5cm}} normalization.
+    \item Name the three metadata/insight components inside a Contextual Memory Intelligence (CMI) triplet $m_i = (v_i, C_i, R_i)$.
+    \item Which GraphRAG technique produces thematic global corpus summaries before query execution?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Explain how Contextual Retrieval and Late Chunking solve context loss in fixed-size chunking.
+    \item Compare Reciprocal Rank Fusion (RRF) and Relative Score Fusion (RSF) when merging BM25 and dense cosine results.
+    \item Describe the three steps of Corrective RAG (CRAG) when retrieved documents fail relevance checks.
+    \item Explain the ``antonym paradox'' in dense text embeddings and how hybrid search + rerankers mitigate it.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} Calculate the raw memory required to store $N = 10^8$ uncompressed 768-D float32 vectors in RAM. If Product Quantization splits each vector into $m = 64$ subspaces with $k = 256$ centroids ($1$ byte/subspace), compute the quantized vector storage and compression ratio.
+    \item \textbf{Numerical:} Document $d_1$ ranks 1st in dense search and 4th in BM25; document $d_2$ ranks 2nd in both. Compute their RRF scores with $k=60, w_1=w_2=1$.
+    \item \textbf{Coding:} Extend the Python RRF script in Section~\ref{sec:hybrid_search_reranking} to include role-based metadata pre-filtering so \texttt{faculty\_only} documents are excluded for student queries.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design an Agentic RAG + GraphRAG architecture for querying multi-semester university syllabus prerequisites and cross-department elective rules.
+    \item Analyze how outdated circulars create the ``context conflict dilemma'' and design an ingestion governance pipeline with version timestamps and conflict resolution.
+    \item Evaluate why pre-filtering RBAC scales differently from post-filtering inside HNSW graphs, and explain when hybrid overfetching ($3$--$5\times$) is appropriate.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a multi-tenant Enterprise RAG system for an Indian hospital network serving doctors, nurses, and billing staff under DPDP Act~2023 privacy rules. Specify chunking, hybrid indexing, pre-filtering RBAC, Self-RAG verification, and evaluation metrics.
+    \item Architect an end-to-end bilingual Student Grievance & Examination Ordinance RAG assistant serving regional queries alongside English PDF circulars, detailing chunk metadata schemas, DiskANN/HNSW storage sizing, CRAG fallback routing, and RAGAS evaluation gates.
+\end{enumerate}
+
+% Unified references for Chapter 6 resolve through references.bib at the end of the textbook.

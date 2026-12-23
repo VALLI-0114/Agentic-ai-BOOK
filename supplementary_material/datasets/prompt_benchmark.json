@@ -1,0 +1,26 @@
+[
+  {
+    "id": "Q1",
+    "query": "What is the minimum attendance with medical condonation?",
+    "expected": "65 percent",
+    "difficulty": "easy"
+  },
+  {
+    "id": "Q2",
+    "query": "Student has 70% attendance and zero lab dues. Can they write exams with condonation?",
+    "expected": "Yes, with valid medical records and condonation fee",
+    "difficulty": "medium"
+  },
+  {
+    "id": "Q3",
+    "query": "Student has 80% attendance, 6.2 CGPA, zero dues. Eligible for placement NOC?",
+    "expected": "No (CGPA 6.2 < 6.5)",
+    "difficulty": "medium"
+  },
+  {
+    "id": "Q4",
+    "query": "Check weekday curfew and late-entry rule.",
+    "expected": "10:30 PM; requires prior digital warden approval",
+    "difficulty": "easy"
+  }
+]

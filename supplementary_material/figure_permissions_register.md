@@ -1,0 +1,71 @@
+# Figure Permissions and Attribution Register
+
+Total figures catalogued across Chapters 1–15: **65**
+
+| Chapter File | Label | Asset Type | Short Caption | Permission / Attribution Status |
+|---|---|---|---|---|
+| `chapter01.tex` | `fig:ai_architecture` | Raster JPEG (fig1_1.jpg) | Architecture of an AI-Driven Intelligent Machine Learning System | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter01.tex` | `fig:ai_evolution` | Raster JPEG (fig1_2.jpg) | Historical Evolution of Agentic Artificial Intelligence | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter01.tex` | `fig:gen_to_agentic` | Raster JPEG (fig1_3.jpg) | Transition from Generative AI to Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter01.tex` | `fig:benefits_agentic` | Raster JPEG (fig1_4.jpg) | Key Operational Benefits of Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter01.tex` | `fig:applications_agentic` | Raster JPEG (fig1_5.jpg) | Applications of Agentic AI Across Domains | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter02.tex` | `fig:rational_agents_overview` | Raster JPEG (fig2_0.jpg) | Overview of Rational Agents: Sensors, Internal Reasoning, Actuato | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter02.tex` | `fig:env_perception` | Raster JPEG (fig2_1.jpg) | Environment and Perception in Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter02.tex` | `fig:subsumption_arch` | Native LaTeX TikZ Vector Diagram | Brooks' Layered Subsumption Architecture: Lower Safety Reflexes C | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter02.tex` | `fig:goal_oriented` | Raster JPEG (fig2_3.jpg) | Goal-Oriented Behaviour in Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter03.tex` | `fig:decision_systems` | Raster JPEG (fig2_2.jpg) | Decision-Making Systems in Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter03.tex` | `fig:astar_worked` | Native LaTeX TikZ Vector Diagram | Worked $A^*$ Search Graph: $S \to A \to B \to G$ ($g=6$) Beats Di | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter04.tex` | `fig:intro_llms` | Raster JPEG (fig3_0.jpg) | Introduction to Large Language Models | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter04.tex` | `fig:transformer_arch` | Raster JPEG (fig3_1.jpg) | Transformer Architecture in Large Language Models | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter04.tex` | `fig:prompt_processing` | Raster JPEG (fig3_2.jpg) | Prompt Processing Pipeline: Tokenization, Embeddings, and Role St | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter04.tex` | `fig:llm_agent_brain` | Raster JPEG (fig3_3.jpg) | The LLM as an Agent Brain: Connecting Reasoning, Memory, and Acti | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter04.tex` | `fig:agent_components` | Raster JPEG (fig3_4.jpg) | Core Architectural Components of an LLM-Based Autonomous Agent | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:prompt_canvas` | Raster JPEG (fig8_1.jpg) | System-Level Prompt Canvas: Structural Architecture for Behaviora | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:cot_reasoning` | Raster JPEG (fig4_3.jpg) | Chain-of-Thought Reasoning and Cognitive Sequencing in LLMs | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:tot_search_tree` | Native LaTeX TikZ Vector Diagram | Tree-of-Thought Search Tree Showing State Evaluation and Pruning  | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter05.tex` | `fig:task_decomposition` | Raster JPEG (fig4_1.jpg) | Task Decomposition in Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:mechanics_decomposition` | Raster JPEG (fig4_2.jpg) | The Mechanics and Strategies of Agentic AI Task Decomposition | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:react_flow` | Raster JPEG (fig8_4.jpg) | ReAct Execution Flow: Interleaving Thought, Action, and Observati | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:reflection_mechanisms` | Raster JPEG (fig4_4.jpg) | Reflection Mechanisms: Meta-Cognitive Evaluations in Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter05.tex` | `fig:autonomous_improvement` | Raster JPEG (fig4_5.jpg) | Closed-Loop Feedback and Autonomous Improvement Trajectory | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:memory_systems_agentic` | Raster JPEG (fig3_5.jpg) | Functional Memory Systems in Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:memory_hierarchy` | Raster JPEG (fig8_2.jpg) | Memory Hierarchy: From Parametric Weights to Working Context | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:intro_rag` | Raster JPEG (fig5_0.jpg) | Retrieval-Augmented Generation (RAG): Bridging Parametric and Ext | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:knowledge_bases` | Raster JPEG (fig3_6.jpg) | Knowledge Bases and Structured/Unstructured Grounding in Agentic  | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:vector_embeddings` | Raster JPEG (fig5_1.jpg) | Vector Embeddings and Mathematical Distance Metrics | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:hnsw_diskann` | Raster JPEG (fig5_2.jpg) | High-Scale Vector Database Architectures and Indexing | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:vamana_pipeline` | Raster JPEG (fig8_3.jpg) | Vamana Graph Pipeline for Disk-Backed ANN Search | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:anns_hybrid_search` | Raster JPEG (fig9_1.jpg) | Advanced Approximate Nearest Neighbor and Hybrid Search Architect | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:bi_cross_encoders` | Raster JPEG (fig5_3.jpg) | Bi-Encoders vs.\ Cross-Encoders: Speed--Precision Trade-Off | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:hybrid_search_rerank` | Raster JPEG (fig8_5.jpg) | Hybrid Search and Rerank Pipeline Combining Dense and Sparse Retr | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:agentic_rag_loop` | Native LaTeX TikZ Vector Diagram | Agentic / Corrective RAG Control Loop: Self-Grading and Query Rew | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter06.tex` | `fig:enterprise_rag` | Raster JPEG (fig5_4.jpg) | Enterprise-Grade RAG: Governance, Sync Pipelines, and Security | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter06.tex` | `fig:pre_post_filtering` | Raster JPEG (fig8_6.jpg) | Document-Level Access Control: Pre-Filtering vs.\ Post-Filtering | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter07.tex` | `fig:tool_selection` | Raster JPEG (fig6_1.jpg) | Model-Adaptive Tool Selection: From Static Libraries to Dynamic R | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter07.tex` | `fig:mcp_architecture` | Native LaTeX TikZ Vector Diagram | Model Context Protocol (MCP) Host--Client--Server Architecture | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter07.tex` | `fig:code_execution` | Raster JPEG (fig6_2.jpg) | Code Execution: Computational Engines, Vulnerabilities, and Sandb | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter07.tex` | `fig:database_access` | Raster JPEG (fig6_3.jpg) | Database Access: Integrating Structured Text-to-SQL and Unstructu | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter07.tex` | `fig:workflow_automation` | Raster JPEG (fig6_4.jpg) | Workflow Automation: Integrating Tool Pipelines for Autonomous Ex | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter07.tex` | `fig:agentic_workflows_patterns` | Native LaTeX TikZ Vector Diagram | Representative Structured Agentic Workflow Patterns: Prompt Chain | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter08.tex` | `fig:intro_mas` | Raster JPEG (fig7_1.jpg) | Introduction to Multi-Agent Systems (MAS) | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter08.tex` | `fig:coordination_taxonomy` | Raster JPEG (fig7_2.jpg) | Taxonomy of Coordination Strategies in Multi-Agent Systems | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter08.tex` | `fig:supervisor_vs_cwd` | Native LaTeX TikZ Vector Diagram | Supervisor--Worker (Left) vs.\ Coordinator--Worker--Delegator (Ri | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter08.tex` | `fig:collaboration_models` | Raster JPEG (fig7_3.jpg) | Collaboration Models for Autonomous Multi-Agent Systems | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter08.tex` | `fig:swarm_intelligence` | Raster JPEG (fig7_4.jpg) | Swarm Intelligence: Biological Foundations and Computational Opti | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter09.tex` | `fig:langchain_streamlining` | Raster JPEG (fig10_1.jpg) | LangChain: Composable Abstractions for LLM Applications | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter09.tex` | `fig:langgraph_orchestration` | Raster JPEG (fig10_2.jpg) | LangGraph: Stateful, Cyclical Multi-Agent Orchestration | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter09.tex` | `fig:crewai_framework` | Raster JPEG (fig10_3.jpg) | CrewAI: Role-Based Sociological Orchestration Framework | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter09.tex` | `fig:openai_agents_sdk` | Raster JPEG (fig10_4.jpg) | OpenAI Agents SDK: Lightweight Primitives and Multi-Agent Handoff | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter10.tex` | `fig:goal_oriented_security` | Raster JPEG (fig9_2.jpg) | Adaptive Agentic Frameworks, Goal-Oriented Control, and Security | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter11.tex` | `fig:reliable_loop` | Native LaTeX TikZ Vector Diagram | Reliability-Hardened Agent Execution Loop with Guardrail, Policy, | Original LaTeX TikZ code (zero external permission needed) |
+| `chapter12.tex` | `fig:triple_layer_eval` | Raster JPEG (fig8_7.jpg) | Triple-Layer Evaluation: Outcome, Trajectory, and System Feedback | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter12.tex` | `fig:system_eval_architecture` | Raster JPEG (fig9_3.jpg) | Automated Agent Evaluation and Data Governance Architecture | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter13.tex` | `fig:modern_ai_system_anatomy` | Raster JPEG (fig11_1.jpg) | Anatomy of a Production Neural-Generative Agentic System | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter13.tex` | `fig:threat_landscape` | Raster JPEG (fig11_2.jpg) | Securing the Production Agentic AI Threat Landscape | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter13.tex` | `fig:deployment_realities` | Raster JPEG (fig11_3.jpg) | Production Deployment Realities: Bridging Theory and Enterprise R | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter14.tex` | `fig:enterprise_ecosystems` | Raster JPEG (fig12_1.jpg) | Agentic AI Applications Transforming Enterprise and Physical Ecos | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter15.tex` | `fig:governance_framework` | Raster JPEG (fig13_1.jpg) | Governance Framework for Ethical, Safe, and Fair Agentic AI Syste | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter15.tex` | `fig:human_agent_collaboration` | Raster JPEG (fig14_1.jpg) | Human--Agent Collaboration: Transitioning from Passive Tools to I | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter15.tex` | `fig:memory_context` | Raster JPEG (fig2_4.jpg) | Memory and Context Infrastructure in Human--AI Collaboration | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter15.tex` | `fig:autonomous_enterprise` | Raster JPEG (fig14_2.jpg) | The Autonomous Enterprise: Layered Multi-Agent Architecture | Author-generated diagram; confirm internal artwork origin / license before press |
+| `chapter15.tex` | `fig:emerging_research_directions` | Raster JPEG (fig14_3.jpg) | Emerging Research Directions for Trustworthy Agentic AI | Author-generated diagram; confirm internal artwork origin / license before press |

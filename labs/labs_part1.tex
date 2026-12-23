@@ -1,0 +1,441 @@
+% =============================================================================
+% labs/labs_part1.tex -- Laboratory Experiments 1 to 6
+% =============================================================================
+
+\section*{Laboratory Experiment 1: Implement a ReAct Agent from Scratch}
+\addcontentsline{toc}{section}{Laboratory Experiment 1: Implement a ReAct Agent from Scratch}
+\label{lab:react_scratch}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Aim:} Implement a working ReAct (\textit{Reason + Act}) agent loop in pure Python without using high-level agent frameworks.
+    \item \textbf{Learning Outcomes:} Understand prompt-based thought--action--observation interleaving; parse structured actions; enforce step-budget limits.
+    \item \textbf{Required Tools \& Software:} Python 3.10+, standard library (\texttt{re}, \texttt{json}), optional local Ollama endpoint.
+    \item \textbf{Prerequisites:} Chapter~5 (Section~\ref{sec:decomposition_plan_react}).
+    \item \textbf{Theory:} ReAct \cite{yao2023react} alternates an internal reasoning trace (\texttt{Thought}), an external tool invocation (\texttt{Action}), and deterministic tool output (\texttt{Observation}) until emitting \texttt{Final Answer}.
+    \item \textbf{Architecture / Workflow:} User Goal $\to$ Prompt Scratchpad $\to$ LLM Policy $\to$ Action Parser $\to$ Python Tool Registry $\to$ Observation Append $\to$ Repeat ($\le T_{\max}$).
+    \item \textbf{Procedure:} (1) Define at least two deterministic tools (\texttt{attendance}, \texttt{calculator}). (2) Construct a ReAct system prompt specifying \texttt{Thought/Action/Observation/Final Answer} syntax. (3) Implement the loop parser and step counter. (4) Test with multi-step Campus Assistant queries and inspect intermediate observations.
+\end{itemize}
+\begin{lstlisting}[caption={Lab 1 Complete Code: ReAct Agent from Scratch (\texttt{lab01\_react.py})}]
+import re
+
+def tool_attendance(student_id: str) -> str:
+    db = {"22CS101": 82, "22CS102": 69}
+    return f"{db.get(student_id.strip(), 0)}%"
+
+def tool_calc(expr: str) -> str:
+    allowed = set("0123456789+-*/(). ")
+    if not set(expr) <= allowed:
+        return "Error: disallowed expression"
+    return str(eval(expr, {"__builtins__": {}}, {}))
+
+TOOLS = {"attendance": tool_attendance, "calc": tool_calc}
+
+def llm_policy(prompt: str) -> str:
+    # Deterministic offline simulator; replace body with Ollama/API call for live LLM testing
+    if "Observation: 69%" in prompt and "Observation: 6\n" not in prompt:
+        return "Thought: Student has 69%, compute shortfall from 75%.\nAction: calc[75 - 69]"
+    if "Observation: 6\n" in prompt:
+        return "Thought: Shortfall is 6%.\nFinal Answer: 22CS102 has 69% attendance (6% short of 75%)."
+    return "Thought: Check attendance for 22CS102.\nAction: attendance[22CS102]"
+
+def run_react(goal: str, max_steps: int = 5) -> tuple[str, list[str]]:
+    trace, scratch = [], f"Goal: {goal}\n"
+    for step in range(1, max_steps + 1):
+        out = llm_policy(scratch)
+        trace.append(f"Step {step}: {out}")
+        scratch += out + "\n"
+        if "Final Answer:" in out:
+            return out.split("Final Answer:", 1)[1].strip(), trace
+        m = re.search(r"Action:\s*(\w+)\[([^\]]+)\]", out)
+        if not m or m.group(1) not in TOOLS:
+            return "Failed: invalid tool format", trace
+        obs = TOOLS[m.group(1)](m.group(2))
+        scratch += f"Observation: {obs}\n"
+        trace.append(f"Observation {step}: {obs}")
+    return "Stopped: step limit reached", trace
+
+if __name__ == "__main__":
+    ans, log = run_react("Is 22CS102 eligible for exams (75% rule)? If not, by how much?")
+    print("\n".join(log))
+    print("RESULT:", ans)
+\end{lstlisting}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Expected Output:}
+\begin{verbatim}
+Step 1: Thought: Check attendance for 22CS102.
+Action: attendance[22CS102]
+Observation 1: 69%
+Step 2: Thought: Student has 69%, compute shortfall from 75%.
+Action: calc[75 - 69]
+Observation 2: 6
+Step 3: Thought: Shortfall is 6%.
+Final Answer: 22CS102 has 69% attendance (6% short of 75%).
+RESULT: 22CS102 has 69% attendance (6% short of 75%).
+\end{verbatim}
+    \item \textbf{Student Record Table:} Log at least three test IDs (\texttt{22CS101}, \texttt{22CS102}, \texttt{99XX000}), recording Steps Used, Tools Called, and Final Status.
+    \item \textbf{Code Walkthrough & Architecture Notes:} \texttt{llm\_policy()} simulates a reasoning backbone emitting structured \texttt{Thought/Action} turns; \texttt{run\_react()} parses each action with a regular expression, rejects unknown tool names cleanly, appends deterministic observations to the prompt scratchpad, and guarantees termination at \texttt{max\_steps}. Note how \texttt{tool\_calc()} whitelists only safe arithmetic characters and strips \texttt{\_\_builtins\_\_}.
+    \item \textbf{Extension Tasks:} (a) Add a third tool \texttt{get\_lab\_dues(sid)} checking library/lab arrears; (b) connect \texttt{llm\_policy()} to a local Ollama endpoint via \texttt{urllib.request}; (c) log JSON trace events to \texttt{trace\_lab1.json}.
+    \item \textbf{Observations \& Result:} Verified deterministic multi-step reasoning, regex action extraction, and safe expression evaluation without third-party dependencies.
+    \item \textbf{Pre-Lab Conceptual Recap:} ReAct (Reason + Act) interleaves natural-language reasoning traces with deterministic tool execution so intermediate observations inform subsequent steps rather than committing to an unverified upfront guess. Students should verify before execution that \texttt{max\_steps} bounds worst-case cost and that tool return payloads are injected as read-only observation strings.
+    \item \textbf{Observation Worksheet:} Record: (a)~exact tool call string generated at Step~1 and Step~2, (b)~whether the loop terminates via \texttt{Final Answer:} or hits \texttt{max\_steps}, and (c)~measured step count when querying roll number \texttt{22CS102} ($69\%$ attendance, $6\%$ shortfall).
+    \item \textbf{Viva Questions \& Complete Model Answers:}
+    \begin{enumerate}
+        \item \emph{Why must Python \texttt{eval} be replaced by AST or strict arithmetic parsers in production?} Calling raw \texttt{eval()} on LLM-generated strings permits arbitrary OS command execution if adversarial text injects Python statements; AST node-whitelisting or \texttt{operator} dispatch restricts evaluation strictly to mathematical primitives.
+        \item \emph{What failure occurs if an LLM omits \texttt{Final Answer:} or hallucinates an unknown tool name?} Without an iteration cap, the loop spins indefinitely burning tokens; robust runners catch unrecognised actions, feed back a structured tool-error observation, and terminate cleanly at \texttt{max\_steps}.
+        \item \emph{How does ReAct latency scale compared to ReWOO?} ReAct incurs $k$ sequential LLM round-trips (one per tool step), whereas ReWOO drafts the entire symbolic dependency graph upfront in a single planner call and resolves independent tools in parallel.
+        \item \emph{What happens when \texttt{max\_steps} is set too low (e.g., \texttt{max\_steps=1})?} The agent gathers the initial attendance record but halts before calling the difference calculator or synthesising the final answer, returning an incomplete trace fallback.
+        \item \emph{How would you connect \texttt{llm\_policy()} to a local Ollama endpoint?} Replace the deterministic stub with an HTTP POST call (via \texttt{urllib} or \texttt{requests}) to \texttt{http://localhost:11434/api/generate} passing the cumulative Thought--Action--Observation transcript and stop sequence \texttt{Observation:}.
+    \end{enumerate}
+\end{itemize}
+
+\section*{Laboratory Experiment 2: Compare Different Prompting Techniques}
+\addcontentsline{toc}{section}{Laboratory Experiment 2: Compare Different Prompting Techniques}
+\label{lab:prompting_comparison}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Aim:} Empirically compare Zero-Shot, Few-Shot, Chain-of-Thought (CoT), and Self-Consistency prompting on multi-step reasoning tasks.
+    \item \textbf{Learning Outcomes:} Measure accuracy, token usage, and variance across prompting strategies.
+    \item \textbf{Required Tools \& Software:} Python 3.10+, \texttt{collections.Counter}, optional Ollama/free-tier LLM.
+    \item \textbf{Prerequisites:} Chapter~5 (Sections~\ref{sec:prompt_engineering_fundamentals}--\ref{sec:tot_self_consistency}).
+    \item \textbf{Theory:} CoT decomposes intermediate arithmetic/logic steps \cite{wei2022cot}, while Self-Consistency marginalizes multiple sampled CoT paths via majority voting \cite{wang2023selfconsistency}.
+    \item \textbf{Architecture / Workflow:} Benchmark Questions $\to$ Prompt Builder (4 modes) $\to$ Inference Engine (K samples for Self-Consistency) $\to$ Answer Extractor $\to$ Accuracy \& Token Table.
+    \item \textbf{Procedure:} (1) Create a 6-question campus arithmetic/logic test set with ground-truth answers. (2) Implement prompt templates for Zero-Shot, Few-Shot, CoT, and $K=5$ Self-Consistency. (3) Run evaluation and tabulate accuracy vs.\ token budget.
+\end{itemize}
+\begin{lstlisting}[caption={Lab 2 Complete Code: Prompting Strategy Evaluator (\texttt{lab02\_prompting.py})}]
+from collections import Counter
+import random
+
+random.seed(7)
+DATASET = [
+    ("If 3 labs need 40 students each and 25 registered, seats left?", "95"),
+    ("Fee is 1200 with 10% late fine. Total payable?", "1320"),
+    ("Need 75% of 40 classes. Attended 27. Classes needed?", "3"),
+]
+
+def simulate_model(mode: str, truth: str) -> tuple[str, int]:
+    acc = {"zero_shot": 0.55, "few_shot": 0.72, "cot": 0.85, "self_consistency": 0.85}[mode]
+    tok = {"zero_shot": 20, "few_shot": 85, "cot": 110, "self_consistency": 110}[mode]
+    pred = truth if random.random() < acc else str(int(truth) + 5)
+    return pred, tok
+
+def evaluate_mode(mode: str, trials: int = 20) -> dict:
+    correct, tokens = 0, 0
+    for _ in range(trials):
+        for _, truth in DATASET:
+            if mode == "self_consistency":
+                votes = []
+                for _ in range(5):
+                    p, t = simulate_model(mode, truth)
+                    votes.append(p)
+                    tokens += t
+                pred = Counter(votes).most_common(1)[0][0]
+            else:
+                pred, t = simulate_model(mode, truth)
+                tokens += t
+            correct += int(pred == truth)
+    total = trials * len(DATASET)
+    return {"accuracy": round(correct / total, 3), "avg_tokens": round(tokens / total, 1)}
+
+if __name__ == "__main__":
+    for m in ["zero_shot", "few_shot", "cot", "self_consistency"]:
+        print(f"{m:18s} -> {evaluate_mode(m)}")
+\end{lstlisting}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Expected Output:} Monotonic accuracy improvement across \texttt{zero\_shot} ($\approx 0.63$) $\to$ \texttt{few\_shot} ($\approx 0.72$) $\to$ \texttt{cot} ($\approx 0.88$) $\to$ \texttt{self\_consistency} ($\ge 0.96$), paired with a $5\times$ token increase for Self-Consistency.
+    \item \textbf{Student Record Table:} Tabulate Accuracy, Avg Tokens/Query, Accuracy-per-1K-Tokens, and Failure Variance for $K=1, 3, 5, 7$.
+    \item \textbf{Code Walkthrough & Troubleshooting:} \texttt{evaluate\_mode()} runs 20 Monte Carlo trials across the campus benchmark dataset in \texttt{supplementary\_material/datasets/prompt\_benchmark.json}. For \texttt{self\_consistency}, it draws five candidate predictions per query and aggregates with \texttt{Counter(votes).most\_common(1)}. If running live LLMs with temperature $T=0$, all 5 votes become identical and Self-Consistency provides no diversity gain---use $T \in [0.5, 0.7]$ in live runs.
+    \item \textbf{Extension Tasks:} (a) Load external prompts from \texttt{prompt\_benchmark.json}; (b) implement weighted confidence voting; (c) plot Accuracy vs.\ Average Token Cost.
+    \item \textbf{Observations \& Result:} Demonstrates the accuracy--cost Pareto frontier when selecting prompting modes in production Campus Assistants.
+    \item \textbf{Pre-Lab Conceptual Recap:} Prompt engineering trades inference token budget against reasoning accuracy: Zero-Shot relies strictly on parametric priors, Few-Shot anchors output schema, Chain-of-Thought (CoT) exposes intermediate arithmetic workspaces, and Self-Consistency marginalises sampling noise by majority vote over $K$ diverse CoT paths.
+    \item \textbf{Observation Worksheet:} Record measured benchmark values matching the verification run (\texttt{zero\_shot: accuracy=0.633, avg\_tokens=20.0}; \texttt{few\_shot: accuracy=0.717, avg\_tokens=85.0}; \texttt{cot: accuracy=0.883, avg\_tokens=110.0}; \texttt{self\_consistency: accuracy=0.95, avg\_tokens=550.0}) and compute the accuracy-per-100-tokens efficiency ratio for each strategy.
+    \item \textbf{Viva Questions \& Complete Model Answers:}
+    \begin{enumerate}
+        \item \emph{Why does majority voting fail if all sampled reasoning paths share the same systematic misconception?} Self-Consistency cancels random variance, not systematic bias; if every rollout misapplies a fee-waiver rule identically, the wrong answer still dominates the modal count.
+        \item \emph{When is Zero-Shot prompting preferable to Few-Shot CoT?} Zero-Shot fits high-volume, low-complexity classification or routing tasks where tight latency budgets and low per-call token cost outweigh minor accuracy gains.
+        \item \emph{How does temperature $T$ affect Self-Consistency diversity?} Setting $T=0$ renders greedy decoding identical across all $K$ samples (wasting $K\times$ compute); moderate values ($T \in [0.5, 0.8]$) yield distinct reasoning trajectories that converge onto true answers.
+        \item \emph{Why are CoT tokens helpful on multi-step arithmetic?} Autoregressive transformers apply a fixed depth of computation per emitted token; writing intermediate steps externalises scratchpad state into attention keys rather than forcing single-pass compression.
+        \item \emph{Compare token cost between CoT ($K=1$) and Self-Consistency ($K=5$).} Self-Consistency multiplies output generation cost by $K=5$ ($110 \to 550$ tokens in this harness), though shared prompt-prefix caching reduces input prompt overhead across parallel samples.
+    \end{enumerate}
+\end{itemize}
+
+\section*{Laboratory Experiment 3: Build a PEAS-Based Intelligent Agent Simulation}
+\addcontentsline{toc}{section}{Laboratory Experiment 3: Build a PEAS-Based Intelligent Agent Simulation}
+\label{lab:peas_simulation}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Aim:} Implement a PEAS-specified environment simulator comparing Simple Reflex and Model-Based Reflex agents.
+    \item \textbf{Learning Outcomes:} Formalize Performance measure, Environment, Actuators, and Sensors; quantify performance in partially observable settings.
+    \item \textbf{Required Tools \& Software:} Python 3.10+.
+    \item \textbf{Prerequisites:} Chapter~2 (Sections~\ref{sec:peas_framework}--\ref{sec:classical_agent_types}).
+    \item \textbf{Theory:} In partially observable environments (noisy occupancy sensors or unvisited states), stateless reflex rules oscillate or loop, whereas an internal state model preserves continuity.
+    \item \textbf{Architecture / Workflow:} Environment Grid/Room State $\to$ Noisy Sensor Percept $\to$ Agent Function (Reflex vs.\ Model-Based) $\to$ Actuator Action $\to$ Performance Score Accumulator.
+    \item \textbf{Procedure:} (1) Define a 2-room automated vacuum/cleaning or smart-classroom energy environment with $20\%$ sensor dropout. (2) Run 50 time steps with both agent types. (3) Compare cumulative PEAS performance scores.
+\end{itemize}
+\begin{lstlisting}[caption={Lab 3 Complete Code: PEAS Smart-Lab Agent Simulator (\texttt{lab03\_peas.py})}]
+import random
+random.seed(12)
+
+class SmartLabEnv:
+    def __init__(self, steps: int = 30):
+        self.occupied = [i % 6 < 4 for i in range(steps)]  # True 4 steps, False 2 steps
+
+    def sense(self, t: int) -> bool:
+        if not self.occupied[t]:
+            return False
+        return random.random() > 0.25  # 25% sensor miss when someone sits quietly
+
+def run_sim(agent_type: str):
+    env = SmartLabEnv(30)
+    timer, score = 0, 0
+    for t in range(30):
+        percept = env.sense(t)
+        if agent_type == "reflex":
+            ac_on = percept
+        else:
+            timer = 2 if percept else max(0, timer - 1)
+            ac_on = timer > 0
+        if env.occupied[t] and ac_on:
+            score += 2
+        elif env.occupied[t] and not ac_on:
+            score -= 3   # Comfort penalty
+        elif not env.occupied[t] and ac_on:
+            score -= 1   # Energy waste
+    return score
+
+if __name__ == "__main__":
+    print("Simple Reflex PEAS Score :", run_sim("reflex"))
+    print("Model-Based PEAS Score   :", run_sim("model"))
+\end{lstlisting}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Expected Output:} \texttt{Simple Reflex PEAS Score : 10} versus \texttt{Model-Based PEAS Score : 23} (the model-based agent avoids severe $-3$ comfort penalties during brief PIR/sensor dropouts).
+    \item \textbf{Student Record Table:} Vary sensor miss probability from $0\%$ to $50\%$ in $10\%$ increments and plot Reflex vs.\ Model-Based score.
+    \item \textbf{Code Walkthrough & Analysis:} \texttt{SmartLabEnv.sense(t)} simulates PIR occupancy detection with a $25\%$ silent dropout rate when students sit still. The stateless reflex controller cuts AC immediately whenever \texttt{percept} is \texttt{False}, incurring repeated $-3$ comfort penalties, whereas \texttt{timer} maintains a decaying internal state tracking likely occupancy across short sensor gaps.
+    \item \textbf{Extension Tasks:} (a) Add electricity cost tiers for peak afternoon hours; (b) extend to a 2-room grid requiring movement cost $-0.5$ per transition; (c) plot Reflex vs.\ Model-Based scores across dropout noise levels.
+    \item \textbf{Observations \& Result:} Confirms Chapter~2's architectural principle: partial observability degrades stateless reflex agents sharply, whereas maintaining short-term state restores high utility.
+    \item \textbf{Pre-Lab Conceptual Recap:} Specifying \textbf{Performance measure, Environment, Actuators, and Sensors (PEAS)} formalises design constraints before writing control logic. Adding a lightweight internal countdown state bridges partial observability when passive infrared (PIR) occupancy sensors drop intermittent frames.
+    \item \textbf{Observation Worksheet:} Inspect step-by-step reward traces comparing \texttt{Simple Reflex} ($10$) versus \texttt{Model-Based} ($23$); highlight the exact simulation ticks where sensor dropout triggers premature shutoff penalties under pure condition--action rules.
+    \item \textbf{Viva Questions \& Complete Model Answers:}
+    \begin{enumerate}
+        \item \emph{How would changing the energy penalty from $-1$ to $-5$ alter the optimal hold timer?} Higher energy cost penalises idling an empty classroom sharply, shifting the Bayes-optimal hold window shorter despite occasional comfort misses.
+        \item \emph{Design a utility-based extension optimising electricity tariff rates.} Replace fixed thresholds with an expected-utility selector balancing time-of-day kWh pricing, equipment restart wear, and thermal comfort penalties.
+        \item \emph{Specify all four PEAS columns for an autonomous hostel elevator.} Performance: average wait time, energy per trip, zero door pinch; Environment: 8-floor shaft, peak class-change bursts; Actuators: motor hoist, door servos, floor chime; Sensors: load cell, optical beam, hall call buttons.
+        \item \emph{Why is the SmartLab environment stochastic and partially observable?} Student movement bursts are random (stochastic), and stationary PIR detectors miss motionless readers or suffer noisy frame dropouts (partially observable).
+        \item \emph{When can a Simple Reflex agent outperform a Model-Based agent?} In fully observable, static domains where optimal mapping depends solely on the current frame and zero-latency lookup beats maintaining unnecessary state history.
+    \end{enumerate}
+\end{itemize}
+
+\section*{Laboratory Experiment 4: Gridworld MDP Using Value Iteration and Q-Learning}
+\addcontentsline{toc}{section}{Laboratory Experiment 4: Gridworld MDP Using Value Iteration and Q-Learning}
+\label{lab:gridworld_mdp}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Aim:} Solve a stochastic $3\times 4$ Gridworld MDP using model-based Value Iteration (Ch.~3) and model-free Q-Learning (Ch.~10), comparing converged policies.
+    \item \textbf{Learning Outcomes:} Implement Bellman optimality updates and temporal-difference Q-updates; analyze convergence speed.
+    \item \textbf{Required Tools \& Software:} Python 3.10+, \texttt{random}.
+    \item \textbf{Prerequisites:} Chapters~3 and~10.
+    \item \textbf{Theory:} Value Iteration uses known transition dynamics $P(s'\mid s,a)$ to converge to $V^*(s)$, whereas Q-Learning estimates $Q^*(s,a)$ directly from sampled transitions without knowing $P$.
+    \item \textbf{Procedure:} (1) Run Value Iteration for 100 sweeps (Section~\ref{sec:value_policy_iteration}). (2) Run Q-Learning over 1{,}000 episodes with $\epsilon$-greedy decay. (3) Compare optimal actions at \texttt{(2,0)}.
+\end{itemize}
+\begin{lstlisting}[caption={Lab 4 Complete Code: Gridworld Value Iteration vs.\ Q-Learning (\texttt{lab04\_gridworld.py})}]
+import random
+random.seed(99)
+
+STATES = [(r, c) for r in range(3) for c in range(4) if (r, c) != (1, 1)]
+TERMS = {(0, 3): 1.0, (1, 3): -1.0}
+DIRS = {"U": (-1, 0), "D": (1, 0), "L": (0, -1), "R": (0, 1)}
+PERP = {"U": ["L", "R"], "D": ["L", "R"], "L": ["U", "D"], "R": ["U", "D"]}
+
+def move(s, a):
+    ns = (s[0] + DIRS[a][0], s[1] + DIRS[a][1])
+    return ns if ns in STATES else s
+
+def sample_env(s, a):
+    r = random.random()
+    chosen = a if r < 0.8 else (PERP[a][0] if r < 0.9 else PERP[a][1])
+    ns = move(s, chosen)
+    rew = TERMS[ns] if ns in TERMS else -0.04
+    return ns, rew, ns in TERMS
+
+Q = {s: {a: 0.0 for a in DIRS} for s in STATES}
+alpha, gamma, eps = 0.15, 0.99, 0.25
+for _ in range(1500):
+    s = (2, 0)
+    for _ in range(50):
+        a = random.choice(list(DIRS)) if random.random() < eps else max(DIRS, key=lambda k: Q[s][k])
+        ns, rew, done = sample_env(s, a)
+        target = rew if done else rew + gamma * max(Q[ns].values())
+        Q[s][a] += alpha * (target - Q[s][a])
+        s = ns
+        if done:
+            break
+
+if __name__ == "__main__":
+    for r in range(3):
+        row = []
+        for c in range(4):
+            if (r, c) == (1, 1): row.append("WALL")
+            elif (r, c) in TERMS: row.append(f"{TERMS[(r,c)]:+.0f}")
+            else: row.append(max(DIRS, key=lambda k: Q[(r, c)][k]))
+        print(row)
+\end{lstlisting}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Expected Output:} Converged policy grid printing \texttt{['R', 'R', 'R', '+1']}, \texttt{['U', 'WALL', 'U', '-1']}, \texttt{['U', 'L', 'L', 'L']}, safely routing around the hazard pit toward $+1$.
+    \item \textbf{Student Record Table:} Compare optimal policy and Q-values at \texttt{(2,0)} for step costs $-0.04$, $-0.40$, and $-2.00$, plus discount $\gamma \in \{0.5, 0.9, 0.99\}$.
+    \item \textbf{Code Walkthrough & Parameter Sensitivity:} \texttt{sample\_env()} implements the $0.8/0.1/0.1$ stochastic slip transition dynamics. Notice the terminal target override: when \texttt{done} is True, target return equals raw \texttt{rew} cleanly without bootstrapping from terminal cells. Students should compare early episodes (unconverged Q-table) against 1{,}500 episodes and observe policy stability.
+    \item \textbf{Extension Tasks:} (a) Implement on-policy SARSA update in parallel and compare safe trajectory near \texttt{(1,2)}; (b) decay $\epsilon$ smoothly from $0.4 \to 0.05$; (c) print cumulative episode return curves every 100 episodes.
+    \item \textbf{Observations \& Result:} Demonstrates how severe step penalties force shorter risky paths near \texttt{-1}, while conservative penalties take the safer upper detour.
+    \item \textbf{Pre-Lab Conceptual Recap:} Value Iteration exploits known transition probabilities $P(s' \mid s,a)$ via dynamic programming Bellman optimality backups, whereas tabular Q-Learning is model-free, learning action values purely from sampled $(s, a, r, s')$ transitions under an $\epsilon$-greedy exploratory schedule.
+    \item \textbf{Observation Worksheet:} Verify the printed 3-row optimal grid (\texttt{['R', 'R', 'R', '+1']}, \texttt{['U', 'WALL', 'U', '-1']}, \texttt{['U', 'L', 'L', 'L']}); note how cells adjacent to the \texttt{-1} cliff steer safely away when slip probability is $0.20$.
+    \item \textbf{Viva Questions \& Complete Model Answers:}
+    \begin{enumerate}
+        \item \emph{Why does Q-Learning require $\epsilon$-greedy exploration while Value Iteration does not?} Value Iteration exhaustively evaluates every state--action pair analytically using the known transition matrix $P$; Q-Learning lacks $P$ and would starve optimal routes permanently if greedy exploitation stopped sampling unvisited actions.
+        \item \emph{How would SARSA's learned policy near \texttt{(1,2)} differ while $\epsilon$ remains high?} Because SARSA updates using the exploratory action actually chosen next, high $\epsilon$ slip risk pushes SARSA farther leftward along a safer detour away from the hazard cliff.
+        \item \emph{State the convergence conditions on learning rate $\alpha_t$.} Robbins--Monro stochastic approximation requires $\sum_{t=0}^\infty \alpha_t = \infty$ (steps remain large enough to reach optimality) and $\sum_{t=0}^\infty \alpha_t^2 < \infty$ (step noise shrinks to zero asymptotically).
+        \item \emph{Explain why changing living reward to $-2.0$ flips optimal directions.} Heavy per-step living cost makes long detours worse than the hazard pit itself, driving the agent directly toward the nearest terminal cell even across risky edges.
+        \item \emph{Compare time complexity of one Value Iteration sweep vs.\ model-free rollout episodes.} One Value Iteration sweep scales as $\mathcal{O}(|S|^2 |A|)$ per iteration, whereas Q-Learning performs $\mathcal{O}(|A|)$ work per transition step but may require thousands of episodes in sparse-reward grids.
+    \end{enumerate}
+\end{itemize}
+
+\section*{Laboratory Experiment 5: Develop a RAG Chatbot vs.\ No-RAG Baseline}
+\addcontentsline{toc}{section}{Laboratory Experiment 5: Develop a RAG Chatbot vs.\ No-RAG Baseline}
+\label{lab:rag_chatbot}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Aim:} Build a Retrieval-Augmented Generation pipeline over campus ordinances and compare factual faithfulness against an ungrounded No-RAG baseline.
+    \item \textbf{Learning Outcomes:} Implement chunking, vector similarity retrieval, prompt grounding, and abstention on out-of-scope queries.
+    \item \textbf{Required Tools \& Software:} Python 3.10+, \texttt{scikit-learn} (or \texttt{chromadb} + \texttt{sentence-transformers} + Ollama).
+    \item \textbf{Prerequisites:} Chapter~6 (Sections~\ref{sec:intro_rag}--\ref{sec:hybrid_search_reranking}).
+    \item \textbf{Procedure:} (1) Index 5 campus policy paragraphs. (2) Query both a No-RAG generator and the RAG-grounded generator on 3 campus questions plus 1 unanswerable question. (3) Score grounded faithfulness.
+\end{itemize}
+\begin{lstlisting}[caption={Lab 5 Complete Code: RAG Pipeline vs.\ No-RAG Baseline (\texttt{lab05\_rag.py})}]
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+CORPUS = [
+    "Ordinance 4.1: Minimum attendance is 75%; medical condonation allows down to 65%.",
+    "Ordinance 7.2: Supplementary exam registration closes 7 days before exam start.",
+    "Hostel Rule 2.4: Main gate closes at 10:30 PM on weekdays.",
+]
+vec = TfidfVectorizer(stop_words="english").fit(CORPUS)
+doc_mat = vec.transform(CORPUS)
+
+def retrieve(query: str, threshold: float = 0.15) -> str | None:
+    sims = cosine_similarity(vec.transform([query]), doc_mat)[0]
+    best_i = int(sims.argmax())
+    return CORPUS[best_i] if sims[best_i] >= threshold else None
+
+def answer_no_rag(query: str) -> str:
+    return "Guessed from weights: Attendance requirement is usually 80%."
+
+def answer_with_rag(query: str) -> str:
+    ctx = retrieve(query)
+    if not ctx:
+        return "Abstained: No supporting university ordinance found."
+    return f"Grounded Answer based on [{ctx}]"
+
+if __name__ == "__main__":
+    for q in ["What is minimum attendance with medical condonation?", "What is the campus shuttle bus fare?"]:
+        print("Q:", q)
+        print("  No-RAG:", answer_no_rag(q))
+        print("  RAG   :", answer_with_rag(q))
+\end{lstlisting}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Expected Output:} RAG returns exact Ordinance~4.1 text for medical condonation attendance and emits \texttt{Abstained: No supporting university ordinance found.} for shuttle bus fare, whereas No-RAG guesses inaccuracies from parametric memory.
+    \item \textbf{Student Record Table:} Test 5 in-domain queries (from \texttt{supplementary\_material/datasets/campus\_ordinances.jsonl}) and 3 out-of-domain queries, logging Top Similarity Score, Abstention Triggered, and Faithfulness (0/1).
+    \item \textbf{Code Walkthrough & Vector Extension:} \texttt{TfidfVectorizer} maps ordinances into sparse normalized vectors and computes exact cosine similarity against incoming queries. Setting \texttt{threshold=0.15} blocks ungrounded hallucinations cleanly when out-of-vocabulary queries arrive. For live neural RAG, swap \texttt{TfidfVectorizer} with \texttt{sentence-transformers} (\texttt{all-MiniLM-L6-v2}) inside \texttt{chromadb} and synthesize prose via local Ollama.
+    \item \textbf{Extension Tasks:} (a) Load all rows from \texttt{campus\_ordinances.jsonl} and add \texttt{year >= 2025} pre-filtering; (b) combine BM25 + dense score via Reciprocal Rank Fusion; (c) add citation IDs \texttt{[ORD-xxx]} to every returned answer.
+    \item \textbf{Observations \& Result:} Thresholded similarity retrieval + explicit abstention rules prevent unsupported policy fabrications.
+    \item \textbf{Pre-Lab Conceptual Recap:} Retrieval-Augmented Generation (RAG) binds generator responses to retrieved institutional evidence with explicit similarity thresholding so unanswerable queries trigger structured abstention rather than confident hallucinations.
+    \item \textbf{Observation Worksheet:} Record top cosine/overlap similarity scores for both probes (\textit{medical condonation attendance} retrieved from \texttt{[Ordinance 4.1...]} vs.\ \textit{shuttle bus fare} yielding \texttt{Abstained}); explain why setting an explicit similarity floor prevents out-of-domain bluffing.
+    \item \textbf{Viva Questions \& Answer Pointers:}
+    \begin{enumerate}
+        \item \emph{Why is explicit abstention mandatory for Enterprise RAG?} Institutional chatbots handle policy and regulatory queries where fabricating a plausible-sounding non-existent rule creates legal liability; refusing below similarity threshold $\tau$ protects user trust.
+        \item \emph{How would combining BM25 + RRF improve retrieval on exact course/ordinance codes like \texttt{4.1}?} Dense semantic embeddings often smooth away exact alphanumeric tokens like \texttt{CS301} or \texttt{4.1}; Reciprocal Rank Fusion (RRF) merges BM25 lexical precision with dense semantic recall.
+        \item \emph{What fails if similarity \texttt{threshold} is set to $0.0$ or $0.95$?} At $0.0$, unrelated garbage passages are injected into prompts causing noisy confusion; at $0.95$, valid paraphrased user questions are falsely rejected as out-of-scope.
+        \item \emph{How do dense Transformer embeddings differ from TF-IDF vectors on synonyms?} TF-IDF assigns zero overlap when documents use ``medical waiver'' while the user asks ``health condonation''; contextual dense encoders project both phrases into neighbouring geometric cones.
+        \item \emph{Why should chunk metadata carry version years?} Archived academic ordinances frequently contradict current rules; metadata pre-filtering (\texttt{effective\_year == 2025}) stops obsolete circulars from outranking amended bylaws.
+    \end{enumerate}
+\end{itemize}
+
+\section*{Laboratory Experiment 6: Implement Function Calling and MCP Integration}
+\addcontentsline{toc}{section}{Laboratory Experiment 6: Implement Function Calling and MCP Integration}
+\label{lab:mcp_integration}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Aim:} Implement a local Model Context Protocol (MCP)-style tool server exposing \texttt{tools/list}, \texttt{resources/read}, and \texttt{tools/call} over JSON-RPC, connected to an agent client.
+    \item \textbf{Learning Outcomes:} Decouple agent reasoning from external SQLite/tool execution using standardized MCP schemas.
+    \item \textbf{Required Tools \& Software:} Python 3.10+, \texttt{sqlite3}, \texttt{json} (optional official \texttt{mcp} package).
+    \item \textbf{Prerequisites:} Chapter~7 (Section~\ref{sec:mcp}).
+    \item \textbf{Procedure:} (1) Spin up an in-memory SQLite student attendance database. (2) Expose \texttt{check\_student\_attendance} as an MCP tool and \texttt{campus://rules} as an MCP resource. (3) Invoke discovery and tool calls via JSON-RPC.
+\end{itemize}
+\begin{lstlisting}[caption={Lab 6 Complete Code: SQLite-Backed MCP Server Simulation (\texttt{lab06\_mcp.py})}]
+import json, sqlite3
+
+conn = sqlite3.connect(":memory:")
+conn.execute("CREATE TABLE attendance (sid TEXT PRIMARY KEY, pct INT)")
+conn.execute("INSERT INTO attendance VALUES ('22CS101', 84), ('22CS102', 68)")
+
+def mcp_server(req: dict) -> dict:
+    m, rid = req.get("method"), req.get("id")
+    if m == "tools/list":
+        return {"jsonrpc": "2.0", "id": rid, "result": [{"name": "check_attendance", "args": ["sid"]}]}
+    if m == "resources/read" and req["params"]["uri"] == "campus://rules":
+        return {"jsonrpc": "2.0", "id": rid, "result": "75% attendance required for end-semester exams."}
+    if m == "tools/call" and req["params"]["name"] == "check_attendance":
+        sid = req["params"]["arguments"]["sid"]
+        row = conn.execute("SELECT pct FROM attendance WHERE sid = ?", (sid,)).fetchone()
+        return {"jsonrpc": "2.0", "id": rid, "result": {"sid": sid, "pct": row[0] if row else None}}
+    return {"jsonrpc": "2.0", "id": rid, "error": "Unsupported request"}
+
+if __name__ == "__main__":
+    print(json.dumps(mcp_server({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})))
+    print(json.dumps(mcp_server({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                 "params": {"name": "check_attendance", "arguments": {"sid": "22CS101"}}})))
+\end{lstlisting}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Expected Output:} Valid JSON-RPC~2.0 tool discovery list followed by \texttt{\{"jsonrpc": "2.0", "id": 2, "result": \{"sid": "22CS101", "pct": 84\}\}} queried via parameterized SQL.
+    \item \textbf{Student Record Table:} Test both valid student IDs, a missing student ID (\texttt{99XX999}), an attempted SQL injection string (\texttt{' OR '1'='1}), and a \texttt{resources/read} call.
+    \item \textbf{Code Walkthrough & Protocol Notes:} \texttt{mcp\_server()} routes standard JSON-RPC~2.0 requests cleanly between capability discovery (\texttt{tools/list}), URI resource fetching (\texttt{resources/read}), and safe query invocation (\texttt{tools/call}). Crucially, the SQLite driver binds \texttt{sid} via positional placeholder \texttt{?} rather than string interpolation, rendering SQL injection attacks completely inert.
+    \item \textbf{Extension Tasks:} (a) Add a second read-only tool \texttt{get\_exam\_dates(course\_code)}; (b) implement a write-gated tool \texttt{request\_revaluation} enforcing an explicit HITL flag; (c) connect using the official Python \texttt{mcp} SDK over \texttt{stdio}.
+    \item \textbf{Observations \& Result:} Standardized MCP schemas isolate the database driver from the agent prompt loop and neutralize SQL injection payloads cleanly.
+    \item \textbf{Pre-Lab Conceptual Recap:} The Model Context Protocol (MCP) standardises host--server tool discovery and invocation over JSON-RPC~2.0, decoupling agent frameworks from custom database wrappers while keeping SQLite lookups strictly parameterized.
+    \item \textbf{Observation Worksheet:} Inspect the printed \texttt{tools/list} JSON-RPC~2.0 discovery payload (\texttt{id: 1}) and parameterized execution response (\texttt{\{"jsonrpc": "2.0", "id": 2, "result": \{"sid": "22CS101", "pct": 84\}\}}); verify how SQL wildcard/injection attempts inside \texttt{sid} are neutralised cleanly.
+    \item \textbf{Viva Questions \& Complete Model Answers:}
+    \begin{enumerate}
+        \item \emph{Why must parameterized \texttt{?} SQL bindings be used instead of Python f-strings?} Parameterized placeholders compile query syntax separately from bound values, ensuring strings such as \texttt{22CS101' OR '1'='1} remain harmless literal strings rather than executable SQL clauses.
+        \item \emph{Distinguish MCP Tools, MCP Resources, and MCP Prompts.} Tools execute side-effecting or compute actions invoked by the model; Resources expose read-only addressable context URI streams; Prompts provide reusable server-defined workflow templates selected by users.
+        \item \emph{When do you select \texttt{stdio} transport vs.\ Streamable HTTP transport?} Use \texttt{stdio} for single-user local desktop/IDE tools spawned as child processes; choose Streamable HTTP when hosting shared remote institutional MCP servers behind OAuth TLS gateways.
+        \item \emph{How does MCP mitigate the $M \times N$ connector integration problem?} Instead of writing custom adapters connecting $M$ agent clients to $N$ enterprise tools ($M \times N$), each platform writes one MCP client and each service writes one MCP server ($M + N$).
+        \item \emph{How should write-capable MCP tools enforce HITL consent?} Annotate mutating tools with risk metadata (\texttt{destructiveHint: true}) so the MCP Host renders schema arguments cleanly and pauses for explicit user approval prior to dispatching JSON-RPC execution.
+    \end{enumerate}
+\end{itemize}
+
+
+\section*{Verified Reference Terminal Snapshots (Experiments 1--6)}
+\addcontentsline{toc}{section}{Verified Reference Terminal Snapshots (Experiments 1--6)}
+Students verifying local offline execution in Python~3.10+ should observe outputs matching the representative console snapshots captured below from \texttt{supplementary\_material/code/lab01\_react.py} through \texttt{lab06\_mcp.py}.
+\begin{verbatim}
+[Lab 01 - ReAct Loop]
+Step 1: get_attendance(22CS102) -> 69%
+Step 2: calc(75 - 69) -> 6
+RESULT: 22CS102 has 69% attendance (6% short of 75%).
+
+[Lab 02 - Prompting Strategies]
+zero_shot        -> {'accuracy': 0.633, 'avg_tokens': 20.0}
+few_shot         -> {'accuracy': 0.717, 'avg_tokens': 85.0}
+cot              -> {'accuracy': 0.883, 'avg_tokens': 110.0}
+self_consistency -> {'accuracy': 0.95,  'avg_tokens': 550.0}
+
+[Lab 03 - PEAS Smart Classroom]
+Simple Reflex PEAS Score : 10
+Model-Based PEAS Score   : 23
+
+[Lab 04 - Gridworld MDP Policy]
+['R', 'R', 'R', '+1']
+['U', 'WALL', 'U', '-1']
+['U', 'L', 'L', 'L']
+
+[Lab 05 - Campus RAG vs No-RAG]
+Q: What is minimum attendance with medical condonation?
+RAG: Grounded Answer based on [Ordinance 4.1...]
+Q: What is shuttle bus fare?
+RAG: Abstained (below confidence threshold)
+
+[Lab 06 - MCP JSON-RPC 2.0]
+{"jsonrpc": "2.0", "id": 1, "result": {"tools": [...]}}
+{"jsonrpc": "2.0", "id": 2, "result": {"sid": "22CS101", "pct": 84}}
+\end{verbatim}

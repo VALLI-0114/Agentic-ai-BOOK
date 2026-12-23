@@ -1,0 +1,123 @@
+% =============================================================================
+% appendices/appendix_a.tex -- Appendix A: Mathematical Foundations Refresher
+% =============================================================================
+\chapter{Mathematical Foundations: Probability, Linear Algebra and Optimisation}
+\label{app:math_foundations}
+
+This appendix provides a concise self-contained reference for the mathematical tools used across search, MDPs, embeddings, reinforcement learning, and evaluation calibration.
+
+\section{Probability and Information Theory}
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Conditional Probability and Bayes' Rule:} Used in POMDP belief updates (Equation~\eqref{eq:belief_update}):
+    \[
+    P(A \mid B) = \frac{P(B \mid A)\, P(A)}{P(B)}
+    \]
+    \item \textbf{Expectation and Variance:} $\E[X] = \sum_x x P(x)$; $\mathrm{Var}(X) = \E[(X - \E[X])^2]$. Used in Expected Utility, Bellman returns, and GRPO reward normalization.
+    \item \textbf{Entropy and KL Divergence:} Shannon entropy $H(p) = -\sum_i p_i \log p_i$ measures uncertainty (used in early stopping for overthinking), while Kullback--Leibler divergence $D_{\mathrm{KL}}(p \parallel q) = \sum_i p_i \log \frac{p_i}{q_i}$ regularizes RLHF and JitRL policy updates against drifting far from a reference model.
+\end{itemize}
+
+\section{Linear Algebra and Vector Spaces}
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Inner Product and Euclidean Norm:} For $u, v \in \R^D$, $u \cdot v = \sum_{i=1}^D u_i v_i$ and $\|u\|_2 = \sqrt{u \cdot u}$.
+    \item \textbf{Unit Normalization Equivalence:} When $\|u\|_2 = \|v\|_2 = 1$, then $u \cdot v = \cos\theta$, and $\|u - v\|_2^2 = \|u\|_2^2 + \|v\|_2^2 - 2(u \cdot v) = 2(1 - \cos\theta)$. Thus cosine similarity, dot product, and negative squared Euclidean distance yield identical rankings on unit-normalized embeddings (Chapter~6).
+    \item \textbf{Matrix Multiplication in Attention:} Scaled dot-product attention (Chapter~4) maps $Q \in \R^{n\times d_k}$, $K \in \R^{n\times d_k}$, $V \in \R^{n\times d_v}$ to outputs in $\R^{n\times d_v}$ with $\mathcal{O}(n^2 d_k)$ work.
+\end{itemize}
+
+\section{Optimisation and Fixed-Point Equations}
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Gradient Ascent (Policy Gradient):} Updates parameters $\theta \leftarrow \theta + \eta \nabla_\theta J(\theta)$ to maximize expected return $J(\theta)$.
+    \item \textbf{Bellman Contraction Mapping:} Because $\gamma \in [0, 1)$, the Bellman optimality operator $\mathcal{T}^*$ is a $\gamma$-contraction under the $\ell_\infty$ norm: $\|\mathcal{T}^* V_1 - \mathcal{T}^* V_2\|_\infty \le \gamma \|V_1 - V_2\|_\infty$, guaranteeing Value Iteration converges uniquely to $V^*$.
+\end{itemize}
+
+\section{Markov Chains, Returns and Discounted Value Identities}
+Many agent workflows evolve as stochastic processes over finite state spaces $\mathcal{S}$. Knowing the core Markov properties makes Chapters~3, 10, and~12 straightforward:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Markov Property:} A state sequence satisfies $P(S_{t+1} = s' \mid S_t = s_t, S_{t-1} = s_{t-1}, \dots, S_0) = P(S_{t+1} = s' \mid S_t = s_t)$. That is, the current state encapsulates all decision-relevant history.
+    \item \textbf{Infinite-Horizon Geometric Return Bound:} If per-step rewards are bounded $|R_t| \le R_{\max}$ and discount $\gamma \in [0, 1)$, the cumulative discounted return $G_t = \sum_{k=0}^\infty \gamma^k R_{t+k+1}$ is strictly bounded by $|G_t| \le \frac{R_{\max}}{1 - \gamma}$.
+    \item \textbf{Worked Geometric Series Check:} For $R_{\max} = 1$ and $\gamma = 0.9$, maximum possible discounted return is $\frac{1}{1 - 0.9} = 10.0$; for $\gamma = 0.99$, it rises to $100.0$, explaining why larger $\gamma$ forces planners to value distant outcomes strongly and slows Value Iteration convergence.
+\end{itemize}
+
+\section{Worked Numerical Exercises for Appendix A}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Bayes' Rule Practice (Campus Alert Diagnosis):} Suppose $10\%$ of submitted student PDFs contain malformed tables ($P(M) = 0.10$). A parser warning fires for $80\%$ of malformed PDFs ($P(W \mid M) = 0.80$) and falsely triggers for $5\%$ of valid PDFs ($P(W \mid \neg M) = 0.05$). Compute the posterior probability $P(M \mid W)$ that a flagged PDF is truly malformed.
+    \begin{quote}
+    \emph{Solution:} $P(W) = 0.80(0.10) + 0.05(0.90) = 0.080 + 0.045 = 0.125$. Hence $P(M \mid W) = \frac{0.080}{0.125} = 0.64$ ($64\%$).
+    \end{quote}
+    \item \textbf{Softmax Temperature Scaling:} Compute softmax probabilities $\mathrm{softmax}(z_i / T) = \frac{e^{z_i/T}}{\sum_j e^{z_j/T}}$ for logits $z = [2.0, 1.0]$ at $T = 1.0$ and $T = 0.25$.
+    \begin{quote}
+    \emph{Solution:} At $T=1.0$, $e^2 / (e^2 + e^1) \approx 7.389 / (7.389 + 2.718) \approx 0.731$ vs. $0.269$. At $T=0.25$, scaled logits are $[8.0, 4.0]$, yielding $e^8 / (e^8 + e^4) \approx 0.982$ vs. $0.018$ (nearly greedy).
+    \end{quote}
+    \item \textbf{Cross-Entropy Loss & Perplexity:} If an LLM assigns probability $p = 0.25$ to the ground-truth next token at step $t$, the negative log-likelihood token loss is $-\ln(0.25) \approx 1.386$ nats (or $-\log_2(0.25) = 2.0$ bits), corresponding to token perplexity $\exp(1.386) = 4.0$.
+    \item \textbf{Taylor / Log-Derivative Identity (REINFORCE):} Because $\frac{d}{d\theta}\ln \pi_\theta(a\mid s) = \frac{\nabla_\theta \pi_\theta(a\mid s)}{\pi_\theta(a\mid s)}$, multiplying both sides by $\pi_\theta(a\mid s)$ yields $\nabla_\theta \pi_\theta(a\mid s) = \pi_\theta(a\mid s)\nabla_\theta \ln \pi_\theta(a\mid s)$, allowing expectation over sampled trajectories without differentiating unknown environment transition dynamics (Chapter~10).
+    \item \textbf{KL Divergence Worked Calculation (RLHF Penalty):} Suppose reference policy assigns $[0.70, 0.30]$ to actions $[\text{Verify}, \text{Guess}]$ and an updated policy shifts to $[0.90, 0.10]$. Using natural logarithms:
+    \[
+    D_{\mathrm{KL}}(\pi_\theta \parallel \pi_{\text{ref}}) = 0.90 \ln\!\left(\frac{0.90}{0.70}\right) + 0.10 \ln\!\left(\frac{0.10}{0.30}\right) \approx 0.90(0.2513) + 0.10(-1.0986) = 0.1163\text{ nats}.
+    \]
+    If reward hacking collapses the policy to $[0.999, 0.001]$, $D_{\mathrm{KL}}$ surges sharply to $0.351\text{ nats}$, triggering the RLHF KL penalty to pull weights back toward coherent reference behavior.
+    \item \textbf{Jacobian Intuition for Softmax and Attention:} Because $\frac{\partial \sigma(z)_i}{\partial z_j} = \sigma_i(\delta_{ij} - \sigma_j)$, overly large logits ($\sigma_i \to 1$) drive gradients straight toward zero—precisely why Transformer attention scales $QK^\top$ by $1/\sqrt{d_k}$ before applying softmax!
+\end{enumerate}
+
+\section{Dimensionality Reduction, SVD, and Cosine Geometry Refresher}
+When embedding models project campus ordinances into $D$-dimensional vectors ($\R^{384}$ or $\R^{1536}$), Singular Value Decomposition factors any document-term or embedding matrix $A \in \R^{m \times n}$ as $A = U \Sigma V^\top$, where orthogonal columns of $U$ and $V$ capture principal semantic directions and diagonal singular values $\sigma_1 \ge \sigma_2 \ge \dots \ge 0$ measure variance captured along each axis. Keeping only top-$r$ components explains why \textbf{Matryoshka Embeddings (MRL)} retain most retrieval precision even after truncating from $1{,}536$ down to $256$ dimensions cleanly.
+
+\begin{tryitbox}[Appendix A Mathematical Sanity Verifier (Python 3.10+)]
+Students can run this quick offline script to check Bayes' theorem, unit-vector Euclidean vs.\ cosine equivalence, and KL divergence numerically (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Numerical Verifier for Bayes, Cosine-L2 Equivalence, and KL Divergence (Tested Python 3.10.9)}]
+import math
+
+# 1. Bayes posterior from Exercise A.1
+p_w = 0.80 * 0.10 + 0.05 * 0.90
+print("Bayes P(M|W):", round((0.80 * 0.10) / p_w, 4))
+
+# 2. KL divergence check
+p, q = [0.90, 0.10], [0.70, 0.30]
+kl = sum(pi * math.log(pi / qi) for pi, qi in zip(p, q))
+print("KL Divergence (nats):", round(kl, 4))
+
+# 3. Unit-normalized L2^2 == 2 * (1 - cos)
+u = [1 / math.sqrt(2), 1 / math.sqrt(2)]
+v = [1.0, 0.0]
+cos_uv = sum(a * b for a, b in zip(u, v))
+l2_sq = sum((a - b) ** 2 for a, b in zip(u, v))
+print("2*(1-cos):", round(2 * (1 - cos_uv), 4), "| L2^2:", round(l2_sq, 4))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Quick Reference Cheat Sheet of Common Distributions and Norms}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Mathematical Objects Frequently Encountered in Agentic AI Engineering}
+\label{tab:app_a_cheatsheet}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{4.6cm}X}
+\toprule
+\textbf{Concept} & \textbf{Formula / Definition} & \textbf{Primary Textbook Role} \\
+\midrule
+$\ell_1$ (Manhattan) Norm & $\|x\|_1 = \sum_i |x_i|$ & Robust feature distances, sparse embeddings \\
+$\ell_2$ (Euclidean) Norm & $\|x\|_2 = \sqrt{\sum_i x_i^2}$ & Vector normalization, $L_2$ retrieval (Ch.~6) \\
+$\ell_\infty$ Norm & $\|V\|_\infty = \max_s |V(s)|$ & Value Iteration Bellman error convergence (Ch.~3) \\
+Softmax Function & $\sigma(z)_i = \frac{\exp(z_i)}{\sum_j \exp(z_j)}$ & Token sampling, Multi-Head Attention weights (Ch.~4) \\
+Sigmoid Function & $\sigma(x) = \frac{1}{1 + e^{-x}}$ & DPO Bradley--Terry preference probability (Ch.~10) \\
+Pass@$k$ (Reliability) & $1 - \frac{\binom{n-c}{k}}{\binom{n}{k}}$ & Best-of-$k$ coding \& reasoning success (Ch.~12) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Worked Mathematical Walkthroughs Across Agent Modules}
+\subsection{Exact Bayes Belief Update Inside a Campus POMDP}
+In Chapter~3, a partially observable Campus Room-Occupancy Agent maintains belief $b(\text{occupied}) = 0.60$ and $b(\text{empty}) = 0.40$ prior to polling a noisy ultrasonic sensor whose true-positive rate is $P(\text{sense\_person} \mid \text{occupied}) = 0.90$ and false-positive rate is $P(\text{sense\_person} \mid \text{empty}) = 0.15$. Upon observing $o = \text{sense\_person}$, Bayes' rule updates posterior occupancy likelihood:
+\begin{align*}
+P(o) &= (0.90)(0.60) + (0.15)(0.40) = 0.54 + 0.06 = 0.60, \\
+b'(\text{occupied}) &= \frac{0.90 \times 0.60}{0.60} = \mathbf{0.90}, \qquad b'(\text{empty}) = \frac{0.15 \times 0.40}{0.60} = \mathbf{0.10}.
+\end{align*}
+Notice how one single sensor reading shifts posterior confidence cleanly from $0.60$ to $0.90$ without heuristics or brittle threshold hacks.
+
+\subsection{KL-Divergence Penalty Stability in Policy Gradient & GRPO}
+Post-training methods (Chapter~10) constrain learned policy $\pi_\theta$ near reference model $\pi_{\text{ref}}$ via Kullback--Leibler divergence:
+\[
+D_{\mathrm{KL}}\!\left(\pi_\theta \,\|\, \pi_{\text{ref}}\right) = \sum_{y} \pi_\theta(y \mid x) \log \frac{\pi_\theta(y \mid x)}{\pi_{\text{ref}}(y \mid x)}.
+\]
+If $\pi_{\text{ref}}$ assigns probability $0.10$ to a token that reward-hacking pushes up to $\pi_\theta = 0.80$, that token contributes $0.80 \ln(8) \approx +1.66\text{ nats}$ to the penalty term, pulling weights smoothly back toward coherent natural language whenever excessive optimisation pressures attempt reward collapse.
+
+\subsection{A* Graph Search Complexity and Memory Scaling Bounds}
+For branching factor $b$ and optimal solution depth $d$, pure Breadth-First Search explores $\mathcal{O}(b^d)$ frontier states in memory. Using a consistent heuristic $h$ with effective branching $b^* < b$, $A^*$ cuts expanded nodes exponentially while storing visited states in a closed set of size $\mathcal{O}(b^{*d})$. When memory limits cap embedded edge agents, Iterative Deepening $A^*$ (IDA*) preserves optimal cost using only $\mathcal{O}(d)$ call-stack memory by repeating bounded depth-first sweeps over $f$-cost cutoffs.

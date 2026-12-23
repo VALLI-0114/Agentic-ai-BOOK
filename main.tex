@@ -1,0 +1,84 @@
+% =============================================================================
+% main.tex -- Master LaTeX Source for "Agentic AI: Foundations, Architectures, and Applications"
+% Publication-Ready 5-Part, 15-Chapter Textbook + Supplementary Material A & B
+% =============================================================================
+\documentclass{agenticbook}
+
+% Load shared pedagogical environments, code styles, TikZ, and indexing
+\input{preamble}
+
+\begin{document}
+
+% -----------------------------------------------------------------------------
+% Front Matter (Title Page, Copyright Page, Dedication, TOC, Prefaces, OBE Plan)
+% -----------------------------------------------------------------------------
+\frontmatter
+\input{front_matter}
+
+% -----------------------------------------------------------------------------
+% Main Body: Strictly Five Parts, Fifteen Main Chapters
+% -----------------------------------------------------------------------------
+\mainmatter
+
+\part{Foundations of Agentic AI}
+\input{chapters/chapter01}
+\input{chapters/chapter02}
+\input{chapters/chapter03}
+
+\part{LLM-Based Agents}
+\input{chapters/chapter04}
+\input{chapters/chapter05}
+\input{chapters/chapter06}
+\input{chapters/chapter07}
+
+\part{Multi-Agent Systems, Frameworks and Learning}
+\input{chapters/chapter08}
+\input{chapters/chapter09}
+\input{chapters/chapter10}
+
+\part{Engineering Reliable Agents}
+\input{chapters/chapter11}
+\input{chapters/chapter12}
+\input{chapters/chapter13}
+
+\part{Applications, Ethics and the Future}
+\input{chapters/chapter14}
+\input{chapters/chapter15}
+
+% -----------------------------------------------------------------------------
+% Supplementary Material A: Hands-On Laboratory Manual (Unnumbered as Chapter)
+% -----------------------------------------------------------------------------
+\part*{Supplementary Material A: Hands-On Laboratory Manual}
+\addcontentsline{toc}{part}{Supplementary Material A: Hands-On Laboratory Manual}
+\input{labs/labs_manual}
+
+% -----------------------------------------------------------------------------
+% Supplementary Material B: Capstone Projects (Unnumbered as Chapter)
+% -----------------------------------------------------------------------------
+\part*{Supplementary Material B: Capstone Projects}
+\addcontentsline{toc}{part}{Supplementary Material B: Capstone Projects}
+\input{capstone_projects/capstone}
+
+% -----------------------------------------------------------------------------
+% Appendices A-E
+% -----------------------------------------------------------------------------
+\appendix
+\input{appendices/appendix_a}
+\input{appendices/appendix_b}
+\input{appendices/appendix_c}
+\input{appendices/appendix_d}
+\input{appendices/appendix_e}
+\input{appendices/appendix_f}
+
+% -----------------------------------------------------------------------------
+% Back Matter: Glossary, Bibliography, and Subject Index
+% -----------------------------------------------------------------------------
+\backmatter
+\input{appendices/glossary}
+
+\bibliographystyle{ieeetr}
+\bibliography{references}
+
+\printindex
+
+\end{document}

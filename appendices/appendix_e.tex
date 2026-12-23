@@ -1,0 +1,92 @@
+% =============================================================================
+% appendices/appendix_e.tex -- Appendix E: Lab Setup and Troubleshooting Guide
+% =============================================================================
+\chapter{Lab Setup and Troubleshooting Guide}
+\label{app:lab_setup}
+
+\section{Zero-Cost Local and Google Colab Setup}
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Python Version:} Install Python~3.10 or~3.11. Verify via \texttt{python --version}.
+    \item \textbf{Core Offline Packages:}
+    \texttt{pip install numpy pydantic scikit-learn chromadb sentence-transformers}
+    \item \textbf{Local LLM Option (Ollama):} Download Ollama, start the server (\texttt{ollama serve}), and pull a compact model (\texttt{ollama pull qwen2.5:3b}). It exposes an OpenAI-compatible endpoint at \texttt{http://localhost:11434/v1}.
+    \item \textbf{Google Colab Free Tier:} Upload notebooks from \texttt{supplementary\_material/}; switch runtime to T4 GPU when running local Hugging Face models (\texttt{transformers}) or \texttt{sentence-transformers}.
+    \item \textbf{Free-Tier Cloud APIs:} Store optional keys in a \texttt{.env} file (\texttt{GROQ\_API\_KEY} or \texttt{GEMINI\_API\_KEY}) and add \texttt{.env} to \texttt{.gitignore}. Never commit API keys to GitHub!
+\end{enumerate}
+
+\section{Common Lab Errors and Quick Fixes}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Troubleshooting Common Student Lab Issues}
+\label{tab:lab_troubleshooting}
+\begin{tabularx}{\textwidth}{p{3.6cm}XX}
+\toprule
+\textbf{Symptom} & \textbf{Likely Cause} & \textbf{Fix} \\
+\midrule
+\texttt{ConnectionRefusedError} on port 11434 & Ollama daemon not running & Run \texttt{ollama serve} in a separate terminal \\
+JSON parse crash on LLM output & Model wrapped JSON in markdown fences & Strip fences or use Pydantic structured outputs \\
+Out-of-memory on Colab CPU & Embedding model or LLM too large & Switch to T4 GPU or use 3B quantized model \\
+\texttt{HTTP 429} rate limit & Rapid loop hitting free-tier quota & Add exponential backoff or run deterministic mock mode \\
+ChromaDB SQLite version error & Outdated system \texttt{sqlite3} on Linux & Install \texttt{pysqlite3-binary} or upgrade Python \\
+\texttt{ModuleNotFoundError} in Colab & Runtime restarted without pip installs & Re-run top setup cell with pinned \texttt{\%pip install} \\
+Cold import slow (>30s) & First \texttt{scikit-learn} / Torch load & Pre-warm runtime once before timed eval checks \\
+Silent infinite agent loop & Missing \texttt{max\_steps} / cycle hash & Enforce hard loop budget and deterministic fallback \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Local Ollama Hardware Sizing Guide}
+Campus computer laboratories frequently share mid-tier workstations or laptop GPUs. Table~\ref{tab:app_e_ollama} provides realistic RAM/VRAM targets for 4-bit quantized open-weights models so students select models that run smoothly without out-of-memory crashes.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Practical Hardware Sizing for Local Ollama Models (4-Bit Quantization)}
+\label{tab:app_e_ollama}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{2.3cm}p{2.5cm}X}
+\toprule
+\textbf{Model Class} & \textbf{RAM / VRAM} & \textbf{Best Lab Fit} & \textbf{Operational Notes} \\
+\midrule
+Small (1.5B--3B, e.g., Qwen2.5-3B) & 4--6~GB & CPU laptops, Lab~1--3, Lab~5 & Fast local latency; always enforce Pydantic validation \\
+Medium (7B--8B, e.g., Llama-3.1-8B) & 8--10~GB & Colab T4 (16~GB), Labs~6--9 & Reliable JSON tool calling and multi-turn ReAct \\
+Reasoning (7B--14B distilled) & 12--16~GB & Deep CoT & Lab~12 Critic judge & Higher token latency; reserve for complex planning steps \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Reproducible Project Environment Workflow}
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Create an isolated environment: \texttt{python -m venv .venv} and activate it (\texttt{source .venv/bin/activate} on Linux/macOS or \texttt{.venv\textbackslash Scripts\textbackslash activate} on Windows).
+    \item Verify offline execution before connecting external LLM keys: \texttt{python supplementary\_material/code/lab01\_react.py}.
+    \item Keep test fixtures deterministic by versioning random seeds (\texttt{random.seed(42)}, \texttt{np.random.seed(42)}) in Labs~2, 4, and~12.
+\end{enumerate}
+
+\section{Diagnostic Troubleshooting Matrix for Student Labs}
+Most runtime blockers in university computer labs trace back to memory quotas, Windows console encodings, or mismatched virtual environments rather than buggy agent algorithms. Use Table~\ref{tab:app_e_troubleshoot} to diagnose common symptoms cleanly before seeking instructor debugging help.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Common Agent Lab Runtime Symptoms, Root Causes, and Deterministic Fixes}
+\label{tab:app_e_troubleshoot}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{4.0cm}X}
+\toprule
+\textbf{Observed Symptom} & \textbf{Probable Root Cause} & \textbf{Verified Resolution} \\
+\midrule
+\texttt{CUDA out of memory} loading local Ollama 8B model & Attempting FP16 weights or default $32\text{K}$ KV allocation on 8\,GB laptop GPU & Pull 4-bit quantised tag (\texttt{q4\_K\_M}) and pass \texttt{num\_ctx: 4096} to trim KV cache below $2\text{ GB}$. \\
+\texttt{GraphRecursionError} in LangGraph Lab~7 & Reflection retry branch lacks an explicit \texttt{retries >= max\_retries} stop edge & Check increment order before conditional routing and set explicit \texttt{recursion\_limit=15}. \\
+MCP \texttt{stdio} client hangs silently on handshake & Server script printed debug text to \texttt{stdout} corrupting JSON-RPC lines & Redirect all diagnostics exclusively to \texttt{sys.stderr} and flush stdout after every JSON line. \\
+\texttt{sqlite3.OperationalError: database is locked} & Unclosed connection or concurrent threads writing without timeout / WAL mode & Enable \texttt{PRAGMA journal\_mode=WAL;} and open short connections inside \texttt{with} blocks. \\
+\texttt{UnicodeEncodeError} on Windows PowerShell & Legacy \texttt{cp1252} console encoding printing UTF-8 arrows or symbols & Run \texttt{chcp 65001} or set environment variable \texttt{PYTHONUTF8=1} cleanly before invocation. \\
+Offline \texttt{HuggingFace} download timeout inside firewall & Air-gapped college proxy blocking model weights fetch & Pre-cache embeddings once via \texttt{local\_files\_only=True} or use Lab~5 TF-IDF offline mode. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Pre-Submission Lab & Viva Readiness Checklist}
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Deterministic Offline Check:} Confirm the standalone simulator executes cleanly without hardcoding personal API keys inside Python files.
+    \item \textbf{Trace & Log Inspection:} Print intermediate Thoughts, Tool arguments, CRAG similarity scores, or OpenTelemetry latency spans so evaluators can audit reasoning steps.
+    \item \textbf{Boundary Probe:} Run at least one negative/edge test case (malformed roll number, empty retrieval result, or simulated prompt injection) confirming clean abstention or guardrail block.
+\end{enumerate}

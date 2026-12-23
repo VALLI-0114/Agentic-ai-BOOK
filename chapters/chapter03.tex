@@ -1,0 +1,746 @@
+% =============================================================================
+% chapter03.tex -- Chapter 3: Decision-Making, Search and Planning
+% =============================================================================
+\chapter{Decision-Making, Search and Planning}
+\label{ch:decision_search_planning}
+
+\begin{learningobjectives}[Chapter 3 Learning Objectives (\cotag{CO1})]
+\textbf{Prerequisites:} Chapter~2 (rational agents, PEAS, task environments), introductory discrete mathematics, and basic probability.\\
+\textbf{Why This Chapter Matters:} Every autonomous agent---whether navigating a physical grid, querying enterprise tools, or planning multi-step workflows---relies on formal search, sequential decision theory, and planning. Mastering these classical foundations prevents blind reliance on LLM heuristics and equips you to build verifiable hybrid agents.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Formulate state-space search problems, Markov Decision Processes (MDPs), Partially Observable MDPs (POMDPs), and STRIPS/PDDL planning domains.
+    \item \bloomtag{L2}{Understand} Explain the Principle of Maximum Expected Utility, admissibility and consistency of heuristics, and the Bellman expectation and optimality equations.
+    \item \bloomtag{L3}{Apply} Execute BFS, DFS, Uniform-Cost Search, $A^*$, Value Iteration, Policy Iteration, and belief-state updates by hand and in Python.
+    \item \bloomtag{L4}{Analyze} Compare classical symbolic planning (STRIPS/PDDL/HTN) with LLM-based predictive and neuro-symbolic planning (\textit{Pre-Act}, \textit{POLARIS}).
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Decision-Making Systems and Utility Theory}
+\label{sec:decision_making_utility}
+
+\index{Decision-Making Systems}
+\index{Utility Theory}
+\index{Maximum Expected Utility}
+Decision-making systems analyze environmental evidence to select the most effective action from competing alternatives. Over five decades, decision support has evolved from static SQL-based spreadsheets to deep-learning predictors and modern agentic decision engines (Figure~\ref{fig:decision_systems} and Table~\ref{tab:decision_evolution}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig2_2.jpg}
+    \caption{Decision-Making Systems in Agentic AI}
+    \label{fig:decision_systems}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Evolution of Decision-Making Systems from Classical DSS to Agentic AI}
+\label{tab:decision_evolution}
+\begin{tabularx}{\textwidth}{p{1.9cm} X X X X}
+\toprule
+\textbf{Dimension} & \textbf{Classical DSS (1970s--1990s)} & \textbf{AI-Enhanced DSS (2000s--2015)} & \textbf{ML-Driven DSS (2016--2023)} & \textbf{Agentic AI DSS (2024--Present)} \\
+\midrule
+\textbf{Core Technology} & Relational databases, SQL, linear programming & Rule-based expert systems, statistical models & Deep learning, gradient boosting, neural nets & LLMs, symbolic planners, RAG, vector stores \\
+\addlinespace
+\textbf{Data Processing} & Structured tabular data & Structured + basic text parsing & Multi-modal batch & Real-time streams across APIs, sensors, docs \\
+\addlinespace
+\textbf{Autonomy} & Human always decides & Recommendation with manual override & Partial automation with human exception review & Bounded autonomous execution with HITL gates \\
+\addlinespace
+\textbf{Uncertainty} & Deterministic rules & Point estimates, confidence intervals & Bayesian uncertainty, probabilistic outputs & Expected utility + multi-path verification \\
+\addlinespace
+\textbf{Explainability} & Rule traces & Feature importance, SHAP & LIME, counterfactuals & Reasoning traces, audit logs, formal policies \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+When an agent acts under uncertainty, outcomes are stochastic rather than guaranteed. \textbf{Utility Theory} provides a normative mathematical foundation for rational choice \cite{russell2020aima}. A \textbf{utility function} $U(s) \in \R$ assigns a real number expressing the desirability of outcome state $s$. If taking action $a$ in state $s$ yields possible outcome states $s'$ with transition probabilities $P(s' \mid s, a)$, the \textbf{Expected Utility} of action $a$ is:
+\begin{equation}
+\mathrm{EU}(a \mid s) = \sum_{s' \in \mathcal{S}} P(s' \mid s, a)\, U(s')
+\label{eq:expected_utility}
+\end{equation}
+The \textbf{Principle of Maximum Expected Utility (MEU)} states that a rational agent chooses the action $a^*$ maximizing expected utility:
+\begin{equation}
+a^* = \argmax_{a \in \mathcal{A}} \mathrm{EU}(a \mid s)
+\label{eq:meu}
+\end{equation}
+
+\begin{keyconcept}[Worked Example: Campus Exam Scheduling Choice]
+Suppose our Campus Assistant must schedule an extra lab makeup session. Option $A$ (Saturday morning) gives utility $+100$ if the lab server is up ($p=0.9$) and $-20$ if maintenance occurs ($1-p=0.1$). Option $B$ (weekday evening) gives $+75$ if rooms are free ($p=0.95$) and $-10$ if a clash occurs ($p=0.05$).
+\[
+\mathrm{EU}(A) = 0.9(100) + 0.1(-20) = 88.0, \qquad \mathrm{EU}(B) = 0.95(75) + 0.05(-10) = 70.75.
+\]
+By MEU, the rational choice is Option $A$. Notice how small probability changes can flip preferences when penalties are large!
+\end{keyconcept}
+
+\subsection{Decision Networks and Value of Information}
+Before invoking an expensive tool, web query, or human expert, a rational agent must decide whether gathering more evidence is worth the cost. \textbf{Decision Networks} (influence diagrams) extend Bayesian networks with decision nodes (actions available to the agent) and utility nodes $U$. Let $a^*_\emptyset = \argmax_a \mathrm{EU}(a)$ be the best action under current knowledge. If inspecting diagnostic feature $E_j$ would reveal value $e_j$ with probability $P(E_j = e_j)$, the optimal post-observation action becomes $a^*_{e_j} = \argmax_a \mathrm{EU}(a \mid e_j)$. The \textbf{Value of Perfect Information (VPI)} equals the expected gain in maximum expected utility from observing $E_j$ prior to acting:
+\begin{equation}
+\mathrm{VPI}(E_j) = \left( \sum_{e_j} P(E_j = e_j)\, \mathrm{EU}(a^*_{e_j} \mid e_j) \right) - \mathrm{EU}(a^*_\emptyset)
+\label{eq:vpi}
+\end{equation}
+Notice an elegant operational rule for tool-using agents: $\mathrm{VPI}(E_j) \ge 0$ always holds, and a rational agent should invoke a diagnostic sensor or API costing $c_{\text{tool}}$ if and only if $\mathrm{VPI}(E_j) > c_{\text{tool}}$. In our exam scheduling example above, suppose calling a live server-maintenance status API reveals with certainty whether Saturday maintenance is active ($P(\text{maint})=0.1$). If maintenance is reported, the agent switches cleanly to Option~B (weekday evening, utility $70.75$); otherwise it picks Option~A (utility $100$). The post-information expected utility is $0.9(100) + 0.1(70.75) = 97.075$, so $\mathrm{VPI} = 97.075 - 88.0 = 9.075$ utility units---justifying up to $9$ units of API latency/cost, and rejecting any probe costing $15$ units!
+
+\section{Search Algorithms for Agents: Uninformed, Heuristic, and $A^*$}
+\label{sec:classical_search}
+
+\index{Search Algorithms}
+\index{Breadth-First Search}
+\index{Depth-First Search}
+\index{Uniform-Cost Search}
+\index{A* Search}
+In deterministic, fully observable environments, a goal-based agent finds an action sequence from an initial state to a goal state by searching a state-space graph. Formally, a search problem is a tuple $(\mathcal{S}, s_0, \mathcal{A}, \text{Result}, \text{GoalTest}, c)$:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item $\mathcal{S}$: Set of states; $s_0 \in \mathcal{S}$: initial state.
+    \item $\mathcal{A}(s)$: Actions available in state $s$; $\text{Result}(s, a) \to s'$: transition model.
+    \item $\text{GoalTest}(s)$: Boolean test deciding whether $s$ satisfies the goal.
+    \item $c(s, a, s') \ge 0$: Step cost of moving from $s$ to $s'$ via action $a$.
+\end{itemize}
+
+\subsection{Uninformed (Blind) Search Strategies}
+Uninformed algorithms have no domain estimate of how close a state is to the goal:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Breadth-First Search (BFS):} Expands nodes using a FIFO queue in order of depth $d$. BFS is \emph{complete} and \emph{optimal} when all step costs are equal, with time and space complexity $\mathcal{O}(b^d)$ (where $b$ is branching factor).
+    \item \textbf{Depth-First Search (DFS):} Expands the deepest node first via a LIFO stack (or recursion). Memory is $\mathcal{O}(b m)$ (where $m$ is max depth), but DFS is neither optimal nor complete in infinite/cyclic graphs without cycle detection.
+    \item \textbf{Iterative Deepening DFS (IDDFS):} Runs depth-limited DFS repeatedly with limit $l = 0, 1, 2, \dots, d$. It combines BFS's optimality ($\mathcal{O}(b^d)$ time) with DFS's tiny $\mathcal{O}(bd)$ linear memory footprint, making it the default blind search strategy when memory is tight.
+    \item \textbf{Uniform-Cost Search (UCS / Dijkstra):} Expands the frontier node with lowest cumulative path cost $g(n)$ using a priority queue. UCS is complete and optimal for positive step costs $c \ge \epsilon > 0$.
+\end{enumerate}
+
+\subsection{Informed (Heuristic) Search and $A^*$}
+Informed search uses a domain-specific \textbf{heuristic function} $h(n) \ge 0$ estimating the cheapest cost from node $n$ to a goal ($h(\text{goal}) = 0$).
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Greedy Best-First Search:} Expands the node minimizing $f(n) = h(n)$. Fast, but ignores past cost $g(n)$ and is not guaranteed optimal.
+    \item \textbf{$A^*$ Search:} Evaluates nodes using total estimated path cost:
+    \begin{equation}
+    f(n) = g(n) + h(n)
+    \label{eq:astar_eval}
+    \end{equation}
+    where $g(n)$ is the exact cost from $s_0$ to $n$ and $h(n)$ is the heuristic estimate from $n$ to the goal.
+\end{itemize}
+
+\begin{keyconcept}[Admissibility, Consistency, and Why $A^*$ Guarantees Optimality]
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item A heuristic $h(n)$ is \textbf{admissible} if it never overestimates the true minimum cost $h^*(n)$ to reach a goal: $0 \le h(n) \le h^*(n)$. Admissibility guarantees optimality of $A^*$ tree search.
+    \item A heuristic is \textbf{consistent} (monotone) if for every edge $(n, a, n')$, $h(n) \le c(n, a, n') + h(n')$. Consistency implies admissibility and guarantees optimality of $A^*$ graph search (without re-expanding closed nodes).
+\end{itemize}
+\textbf{Proof Sketch (Suboptimal Goal Rejection):} Suppose $A^*$ expands a suboptimal goal node $G_2$ with path cost $g(G_2) > C^*$ (where $C^*$ is true optimal cost) while an optimal frontier node $n$ lying along an optimal path to $G^*$ remains in the open priority queue. Since $G_2$ is a goal, $h(G_2) = 0$, giving $f(G_2) = g(G_2) > C^*$. Meanwhile, because $h$ is admissible on node $n$ along an optimal path, $f(n) = g(n) + h(n) \le g(n) + h^*(n) = C^* < f(G_2)$. Therefore, the min-priority queue must pop $n$ before $G_2$, proving by contradiction that the first goal expanded by $A^*$ is guaranteed optimal! Furthermore, under consistency, values of $f(n)$ along any path are non-decreasing: $f(n') = g(n) + c(n,a,n') + h(n') \ge g(n) + h(n) = f(n)$, so $A^*$ explores state space in concentric cost contours like rising water levels. Moreover, if heuristic $h_2$ \textbf{dominates} $h_1$---meaning $h_2(n) \ge h_1(n) \ge 0$ for every state $n$ while $h_2$ remains admissible---then $A^*$ guided by $h_2$ is guaranteed never to expand more nodes than $A^*$ guided by $h_1$ (aside from ties on the final $f = C^*$ contour), because strictly fewer states satisfy $g(n) + h_2(n) < C^*$.
+\end{keyconcept}
+
+\begin{tryitbox}[A* Search Navigation on a Blocked Campus Grid (Python 3.10+)]
+Below is a runnable $A^*$ pathfinder using the admissible Manhattan distance heuristic to route an autonomous campus delivery rover around blocked construction corridors (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic A* Shortest-Path Planner with Obstacles (Tested Python 3.10.9)}]
+import heapq
+
+BLOCKED = {(1, 1), (1, 2), (2, 1)}
+GOAL = (3, 3)
+
+def h_manhattan(pos: tuple[int, int]) -> int:
+    return abs(pos[0] - GOAL[0]) + abs(pos[1] - GOAL[1])
+
+def astar(start: tuple[int, int]):
+    pq = [(h_manhattan(start), 0, start, [start])]
+    best_g = {start: 0}
+    while pq:
+        _, g, cur, path = heapq.heappop(pq)
+        if cur == GOAL:
+            return g, path
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            nxt = (cur[0] + dr, cur[1] + dc)
+            if 0 <= nxt[0] < 4 and 0 <= nxt[1] < 4 and nxt not in BLOCKED:
+                ng = g + 1
+                if ng < best_g.get(nxt, 999):
+                    best_g[nxt] = ng
+                    heapq.heappush(pq, (ng + h_manhattan(nxt), ng, nxt, path + [nxt]))
+    return None
+
+print("Optimal cost & path:", astar((0, 0)))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{commonpitfall}[Why an Overestimating Heuristic Breaks $A^*$ Optimality]
+Suppose in Figure~\ref{fig:astar_worked} we replaced $h(A)=4$ with an inadmissible overestimate $h(A)=8$ while keeping $h(B)=2$. Then $S$ evaluates $f(A)=2+8=10$ and $f(B)=5+2=7$, causing $A^*$ to expand $B$ and reach $G$ via $S\to B\to G$ (cost $7$) and terminate immediately, completely missing the cheaper optimal route $S\to A\to B\to G$ (cost $6$)! Designing tight yet strictly admissible heuristics (like Manhattan distance on 4-connected grids or Euclidean distance on maps) preserves optimality while pruning futile branches.
+\end{commonpitfall}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=1.4cm and 2.2cm,
+    st/.style={circle, draw=agenticblue, fill=boxbg, minimum size=0.85cm, font=\small\bfseries},
+    goal/.style={circle, draw=reflectframe, fill=reflectbg, line width=1.2pt, minimum size=0.85cm, font=\small\bfseries},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, color=agenticdark}
+]
+    \node[st, label=above:{\scriptsize $h=6$}] (S) {S};
+    \node[st, above right=0.8cm and 1.8cm of S, label=above:{\scriptsize $h=4$}] (A) {A};
+    \node[st, below right=0.8cm and 1.8cm of S, label=below:{\scriptsize $h=2$}] (B) {B};
+    \node[st, right=2.0cm of A, label=above:{\scriptsize $h=1$}] (C) {C};
+    \node[goal, right=2.0cm of B, label=below:{\scriptsize $h=0$}] (G) {G};
+
+    \draw[arr] (S) -- node[above left, font=\scriptsize]{2} (A);
+    \draw[arr] (S) -- node[below left, font=\scriptsize]{5} (B);
+    \draw[arr] (A) -- node[above, font=\scriptsize]{3} (C);
+    \draw[arr] (A) -- node[right, font=\scriptsize]{2} (B);
+    \draw[arr] (C) -- node[above right, font=\scriptsize]{3} (G);
+    \draw[arr] (B) -- node[below, font=\scriptsize]{2} (G);
+\end{tikzpicture}
+\caption{Worked $A^*$ Search Graph: $S \to A \to B \to G$ ($g=6$) Beats Direct $S \to B \to G$ ($g=7$)}
+\label{fig:astar_worked}
+\end{figure}
+
+In Figure~\ref{fig:astar_worked}, $A^*$ starts at $S$ ($f=0+6=6$), expands $A$ ($f=2+4=6$) and $B$ ($f=5+2=7$). Expanding $A$ produces $C$ ($f=5+1=6$) and a shorter path to $B$ ($g=2+2=4, f=4+2=6$). Next, expanding $B$ discovers $G$ with optimal cost $g=4+2=6$, beating $S\to A\to C\to G$ ($g=8$) and $S\to B\to G$ ($g=7$). Table~\ref{tab:astar_trace} shows the complete priority-queue frontier evolution, and Table~\ref{tab:search_comparison} summarizes the classical search family.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Step-by-Step Priority-Queue Frontier Trace for Worked $A^*$ Graph (Figure~\ref{fig:astar_worked})}
+\label{tab:astar_trace}
+\begin{tabularx}{\textwidth}{c p{2.3cm} X p{2.8cm}}
+\toprule
+\textbf{Step} & \textbf{Popped Node} & \textbf{Open Frontier $(node: g+h=f)$} & \textbf{Action / Update} \\
+\midrule
+1 & --- & $\{S: 0+6=6\}$ & Initialize frontier with $S$ \\
+2 & $S$ ($f=6$) & $\{A: 2+4=6,\; B: 5+2=7\}$ & Expand $S$; add $A, B$ \\
+3 & $A$ ($f=6$) & $\{C: 5+1=6,\; B: 4+2=6\}$ & Relax $B$ ($g: 5 \to 4$) \\
+4 & $B$ ($f=6$) & $\{C: 5+1=6,\; G: 6+0=6\}$ & Reach $G$ via $S\to A\to B\to G$ \\
+5 & $G$ ($f=6$) & Goal test passes & Return optimal cost $6$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Uninformed and Informed Search Algorithms ($b$: branching factor, $d$: shallowest goal depth, $m$: max depth)}
+\label{tab:search_comparison}
+\begin{tabularx}{\textwidth}{p{2.7cm}ccccX}
+\toprule
+\textbf{Algorithm} & \textbf{Complete?} & \textbf{Optimal?} & \textbf{Time} & \textbf{Space} & \textbf{Key Use Case} \\
+\midrule
+\textbf{BFS} & Yes & Unit cost & $\mathcal{O}(b^d)$ & $\mathcal{O}(b^d)$ & Shortest unweighted hop count \\
+\textbf{DFS} & Finite acyclic & No & $\mathcal{O}(b^m)$ & $\mathcal{O}(bm)$ & Low-memory backtracking (ToT-DFS) \\
+\textbf{UCS} & Yes ($\epsilon > 0$) & Yes & $\mathcal{O}(b^{1+\lfloor C^*/\epsilon \rfloor})$ & Same & Weighted shortest path without heuristic \\
+\textbf{Greedy Best-First} & Graph check & No & $\mathcal{O}(b^m)$ & $\mathcal{O}(b^m)$ & Fast heuristic exploration \\
+\textbf{$A^*$ Search} & Yes & Admissible $h$ & Exponential worst & Stores frontier & Optimal pathfinding \& planning \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Sequential Decision-Making: Markov Decision Processes (MDPs)}
+\label{sec:mdps}
+
+\index{Markov Decision Process (MDP)}
+\index{Bellman Equations}
+When actions have stochastic outcomes over multiple steps, search trees are replaced by \textbf{Markov Decision Processes (MDPs)} \cite{sutton2018rl,russell2020aima}. An MDP is defined by the 5-tuple:
+\begin{equation}
+\mathcal{M} = \langle \mathcal{S}, \mathcal{A}, P, R, \gamma \rangle
+\label{eq:mdp_tuple}
+\end{equation}
+where $\mathcal{S}$ is the state space, $\mathcal{A}$ is the action space, $P(s' \mid s, a) = \Pr(S_{t+1}=s' \mid S_t=s, A_t=a)$ is the transition kernel satisfying the \textbf{Markov property} (future depends only on present state and action, not full history), $R(s, a, s')$ is the immediate reward function, and $\gamma \in [0, 1)$ is the discount factor.
+
+A stationary policy $\pi(a \mid s)$ maps states to action distributions. The \textbf{state-value function} $V^\pi(s)$ and \textbf{action-value function} $Q^\pi(s, a)$ measure expected discounted return starting from $s$ (or $(s, a)$) under policy $\pi$:
+\begin{align}
+V^\pi(s) &= \E_\pi \left[ \sum_{k=0}^\infty \gamma^k R_{t+k+1} \,\middle|\, S_t = s \right], \\
+Q^\pi(s, a) &= \E_\pi \left[ \sum_{k=0}^\infty \gamma^k R_{t+k+1} \,\middle|\, S_t = s, A_t = a \right].
+\end{align}
+
+\subsection{The Bellman Expectation and Optimality Equations}
+Decomposing return into immediate reward plus discounted next-state value yields the \textbf{Bellman Expectation Equation}:
+\begin{equation}
+V^\pi(s) = \sum_{a \in \mathcal{A}} \pi(a \mid s) \sum_{s' \in \mathcal{S}} P(s' \mid s, a)\Big[ R(s, a, s') + \gamma V^\pi(s') \Big]
+\label{eq:bellman_expectation}
+\end{equation}
+For the optimal policy $\pi^*$ maximizing value at every state ($V^*(s) = \max_\pi V^\pi(s)$), the non-linear \textbf{Bellman Optimality Equations} hold:
+\begin{align}
+V^*(s) &= \max_{a \in \mathcal{A}} \sum_{s' \in \mathcal{S}} P(s' \mid s, a)\Big[ R(s, a, s') + \gamma V^*(s') \Big], \label{eq:bellman_opt_v} \\
+Q^*(s, a) &= \sum_{s' \in \mathcal{S}} P(s' \mid s, a)\Big[ R(s, a, s') + \gamma \max_{a' \in \mathcal{A}} Q^*(s', a') \Big]. \label{eq:bellman_opt_q}
+\end{align}
+Once $V^*$ is known, an optimal deterministic policy is extracted greedily:
+\begin{equation}
+\pi^*(s) = \argmax_{a \in \mathcal{A}} \sum_{s' \in \mathcal{S}} P(s' \mid s, a)\Big[ R(s, a, s') + \gamma V^*(s') \Big].
+\end{equation}
+
+\section{Value Iteration and Policy Iteration}
+\label{sec:value_policy_iteration}
+
+\index{Value Iteration}
+\index{Policy Iteration}
+Given a known MDP model $(P, R)$, dynamic programming solves Equations~\eqref{eq:bellman_opt_v}--\eqref{eq:bellman_expectation} via two classic algorithms.
+
+\begin{algobox}[Algorithm 3.1: Value Iteration]
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Initialize $V_0(s) \leftarrow 0$ for all $s \in \mathcal{S}$; set tolerance $\theta > 0$.
+    \item \textbf{Repeat:}
+    \begin{itemize}[leftmargin=*,itemsep=1pt]
+        \item $\Delta \leftarrow 0$
+        \item For each non-terminal state $s \in \mathcal{S}$:
+        \[
+        V_{k+1}(s) \leftarrow \max_{a \in \mathcal{A}} \sum_{s'} P(s' \mid s, a)\big[ R(s, a, s') + \gamma V_k(s') \big]
+        \]
+        \item $\Delta \leftarrow \max(\Delta, |V_{k+1}(s) - V_k(s)|)$
+    \end{itemize}
+    \item \textbf{Until} $\Delta < \theta$. Return greedy policy $\pi^*(s)$ from $V_{k+1}$.
+\end{enumerate}
+\end{algobox}
+
+\begin{algobox}[Algorithm 3.2: Policy Iteration]
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item Initialize an arbitrary deterministic policy $\pi_0(s)$ and $V(s) \leftarrow 0$.
+    \item \textbf{Policy Evaluation:} Solve the linear system (or iterate Bellman expectation updates) to compute $V^{\pi_k}(s)$ for all $s \in \mathcal{S}$.
+    \item \textbf{Policy Improvement:} For each $s$, compute $\pi_{k+1}(s) = \argmax_a \sum_{s'} P(s' \mid s, a)[R(s, a, s') + \gamma V^{\pi_k}(s')]$.
+    \item If $\pi_{k+1} = \pi_k$, stop and return $\pi^* = \pi_k$; otherwise set $k \leftarrow k+1$ and repeat Step~2.
+\end{enumerate}
+\end{algobox}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Value Iteration vs.\ Policy Iteration: Convergence & Computational Trade-Offs}
+\label{tab:vi_vs_pi}
+\begin{tabularx}{\textwidth}{p{3.0cm}XX}
+\toprule
+\textbf{Dimension} & \textbf{Value Iteration} & \textbf{Policy Iteration} \\
+\midrule
+\textbf{Update Equation} & Bellman optimality $\max_a$ directly & Bellman expectation linear solve + greedy step \\
+\textbf{Cost per Sweep} & $\mathcal{O}(|\mathcal{S}|^2 |\mathcal{A}|)$ & $\mathcal{O}(|\mathcal{S}|^3 + |\mathcal{S}|^2 |\mathcal{A}|)$ exact solve \\
+\textbf{Iterations to Converge} & Often tens/hundreds (depends on $\gamma$) & Usually very few exact policy sweeps ($3$--$10$) \\
+\textbf{Best Regime} & Large state spaces with iterative sweeps & Small/medium MDPs where exact linear solve is cheap \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keyconcept}[Worked Numerical Example: Stochastic 1D Corridor MDP]
+Consider states $s_1, s_2$ and terminal goal $G$ ($V(G)=0$), discount $\gamma=0.9$, step cost $R=-1$. Action \texttt{Right} succeeds with probability $0.8$ and stays in place with probability $0.2$. Starting from $V_0(s_1)=V_0(s_2)=0$:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Iteration 1:} $V_1(s_2) = -1 + 0.9(0.8\cdot 0 + 0.2\cdot 0) = -1.0$; similarly $V_1(s_1) = -1.0$.
+    \item \textbf{Iteration 2:}
+    \[
+    V_2(s_2) = -1 + 0.9\big(0.8(0) + 0.2(-1.0)\big) = -1.18, \quad
+    V_2(s_1) = -1 + 0.9\big(0.8(-1.0) + 0.2(-1.0)\big) = -1.90.
+    \]
+    As $k \to \infty$, $V(s_2) \to \frac{-1}{1 - 0.9(0.2)} = -1.2195$ and $V(s_1) \to \frac{-1 + 0.9(0.8)(-1.2195)}{1 - 0.18} = -2.2903$.
+\end{itemize}
+\end{keyconcept}
+
+\begin{keyconcept}[Worked Policy Iteration Solve on the 2-State Corridor]
+To see Policy Iteration (Algorithm~3.2) in action on the same corridor ($s_1, s_2$, terminal $G$, $\gamma=0.9$, $R=-1$, \texttt{Right} succeeds with $0.8$, \texttt{Left} fails/loops at $s_1$ with $p=1.0$):
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Initialize:} Suppose $\pi_0(s_1)=\text{\texttt{Right}}$, $\pi_0(s_2)=\text{\texttt{Right}}$.
+    \item \textbf{Policy Evaluation (Exact Linear System):} Write Equation~\eqref{eq:bellman_expectation} for each state:
+    \[
+    V^{\pi_0}(s_2) = -1 + 0.9\big[0.8(0) + 0.2 V^{\pi_0}(s_2)\big] \implies 0.82 V^{\pi_0}(s_2) = -1 \implies V^{\pi_0}(s_2) = -1.2195,
+    \]
+    \[
+    V^{\pi_0}(s_1) = -1 + 0.9\big[0.8(-1.2195) + 0.2 V^{\pi_0}(s_1)\big] \implies 0.82 V^{\pi_0}(s_1) = -1.8780 \implies V^{\pi_0}(s_1) = -2.2903.
+    \]
+    \item \textbf{Policy Improvement:} Checking action \texttt{Left} at $s_2$ yields $-1 + 0.9(-2.2903) = -3.061 < -1.2195$, so $\pi_1(s_2)=\text{\texttt{Right}}$. Checking \texttt{Left} at $s_1$ loops in $s_1$ ($V=-10$), so $\pi_1(s_1)=\text{\texttt{Right}}$. Since $\pi_1 = \pi_0$, Policy Iteration terminates in a \emph{single sweep} with the exact asymptotic values that Value Iteration needed dozens of sweeps to approach!
+\end{enumerate}
+Under Banach's fixed-point intuition, each Bellman optimality backup is a $\gamma$-contraction in infinity norm: $\|T^* V_1 - T^* V_2\|_\infty \le \gamma \|V_1 - V_2\|_\infty$, guaranteeing unique convergence regardless of $V_0$ initialization.
+\end{keyconcept}
+
+\begin{tryitbox}[Value Iteration on a $3\times 4$ Stochastic Gridworld (Python 3.10+)]
+The script below runs exact Value Iteration on the classic Russell--Norvig $3\times 4$ Gridworld ($+1$ goal, $-1$ hazard, $-0.04$ living penalty, $0.8$ intended move, $0.1$ left/right slip; tested on Python~3.10.9).
+\begin{lstlisting}[caption={Value Iteration Solver for $3\times 4$ Gridworld (Tested Python 3.10.9)}]
+STATES = [(r, c) for r in range(3) for c in range(4) if (r, c) != (1, 1)]
+TERMINALS = {(0, 3): 1.0, (1, 3): -1.0}
+ACTIONS = {"U": (-1, 0), "D": (1, 0), "L": (0, -1), "R": (0, 1)}
+PERP = {"U": ["L", "R"], "D": ["L", "R"], "L": ["U", "D"], "R": ["U", "D"]}
+
+def step(s, a):
+    dr, dc = ACTIONS[a]
+    nr, nc = s[0] + dr, s[1] + dc
+    return (nr, nc) if (nr, nc) in STATES else s
+
+def transitions(s, a):
+    res = [(0.8, step(s, a))]
+    for pa in PERP[a]:
+        res.append((0.1, step(s, pa)))
+    return res
+
+V = {s: TERMINALS.get(s, 0.0) for s in STATES}
+gamma, step_r = 0.99, -0.04
+for _ in range(100):
+    V_new = dict(V)
+    for s in STATES:
+        if s in TERMINALS:
+            continue
+        V_new[s] = step_r + gamma * max(
+            sum(p * V[ns] for p, ns in transitions(s, a)) for a in ACTIONS
+        )
+    V = V_new
+
+for r in range(3):
+    print([round(V[(r, c)], 3) if (r, c) in V else "WALL" for c in range(4)])
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Uncertainty and Partial Observability: POMDPs}
+\label{sec:pomdps}
+
+\index{POMDP}
+\index{Belief State}
+In real web navigation, enterprise databases, and human conversation, the agent cannot observe the complete world state $s_t$. Instead, sequential interaction is governed by a \textbf{Partially Observable Markov Decision Process (POMDP)} \cite{kaelbling1998pomdp}, defined by the 7-tuple:
+\begin{equation}
+\mathcal{M}_{\text{PO}} = \langle \mathcal{S}, \mathcal{A}, \mathcal{T}, \mathcal{R}, \Omega, \mathcal{O}, \gamma \rangle
+\label{eq:pomdp_tuple}
+\end{equation}
+where $\mathcal{S}, \mathcal{A}, \mathcal{T}, \mathcal{R}, \gamma$ are as in an MDP, $\Omega$ is the finite or structured space of observations (e.g., DOM trees, SQL error messages, tool stdout), and $\mathcal{O}(o \mid s', a) = \Pr(O_{t+1}=o \mid S_{t+1}=s', A_t=a)$ is the observation probability model.
+
+Because true state $s_t$ is hidden, the agent maintains a \textbf{belief state} $b(s)$---a probability distribution over $\mathcal{S}$ summarizing all past actions and observations. After taking action $a$ and receiving observation $o$, the updated belief $b'(s')$ is computed by Bayes' rule:
+\begin{equation}
+b'(s') = \eta \, \mathcal{O}(o \mid s', a) \sum_{s \in \mathcal{S}} \mathcal{T}(s' \mid s, a)\, b(s)
+\label{eq:belief_update}
+\end{equation}
+where $\eta = \left[\sum_{s' \in \mathcal{S}} \mathcal{O}(o \mid s', a)\sum_{s \in \mathcal{S}} \mathcal{T}(s' \mid s, a) b(s)\right]^{-1}$ is the normalizing constant.
+
+\begin{keyconcept}[POMDP as the Universal Blueprint for Tool-Using Agents]
+Every modern tool-using or browser agent (Chapters~6, 7, and~11) is an instance of a POMDP: hidden database/server states belong to $\mathcal{S}$, API/browser commands belong to $\mathcal{A}$, returned JSON/HTML snippets belong to $\Omega$, and the agent's working memory/context window serves as an approximate belief state $b$. We refer back to Equation~\eqref{eq:pomdp_tuple} whenever analyzing browser agents and execution loops.
+\end{keyconcept}
+
+\begin{keyconcept}[Worked Numerical Example: Two-State POMDP Belief Update]
+Suppose a Campus Robot cannot observe directly whether a lab door is \texttt{Open} ($s_1$) or \texttt{Locked} ($s_2$). Its initial belief is $b = (0.5, 0.5)$. It executes action \texttt{Wait} (which preserves state: $\mathcal{T}(s_1\mid s_1)=1$, $\mathcal{T}(s_2\mid s_2)=1$) and receives a noisy camera observation $o = \text{``looks\_open''}$ with sensor accuracy $\mathcal{O}(o\mid s_1)=0.85$ and false-positive rate $\mathcal{O}(o\mid s_2)=0.15$. Applying Equation~\eqref{eq:belief_update}:
+\[
+\tilde{b}(s_1) = 0.85 \times 0.5 = 0.425, \qquad \tilde{b}(s_2) = 0.15 \times 0.5 = 0.075, \qquad \eta^{-1} = 0.425 + 0.075 = 0.50.
+\]
+Normalizing gives $b'(s_1) = 0.425/0.50 = 0.85$ and $b'(s_2) = 0.15$. If a second \texttt{Wait} yields another \texttt{looks\_open} reading, Bayes' rule updates confidence further to $b''(s_1) = \frac{0.85\cdot 0.85}{0.85\cdot 0.85 + 0.15\cdot 0.15} \approx 0.970$.
+\end{keyconcept}
+
+\subsection{Acting in Belief Space: Epistemic vs.\ Physical Actions}
+Converting a POMDP back into a solvable optimization problem yields a \textbf{Belief-Space MDP}: states are continuous probability vectors $b \in \Delta(\mathcal{S})$ rather than discrete indices, and rewards become expected utilities over belief: $\rho(b, a) = \sum_{s \in \mathcal{S}} b(s) R(s, a)$. A striking qualitative property emerges in belief space that never appears in fully observable MDPs: optimal POMDP policies naturally interleave \textbf{epistemic (information-gathering) actions}---such as calling a read-only \texttt{check\_payment\_ledger} endpoint after an HTTP timeout---with \textbf{physical/pragmatic actions} such as charging a student card or submitting an exam form. Whenever uncertainty about $s_t$ carries high downside penalty (e.g., charging double tuition fees), gathering a cheap clarifying observation yields huge Value of Perfect Information (Equation~\eqref{eq:vpi}) before committing to an irreversible write. Because exact belief-space value iteration suffers from doubly exponential complexity in continuous dimensions, modern tool-using agents approximate belief state tracking via structured JSON state summaries, deterministic API idempotency keys, and targeted clarifying questions.
+
+\section{Classical Planning: STRIPS and PDDL}
+\label{sec:classical_planning}
+
+\index{STRIPS}
+\index{PDDL}
+While MDPs handle numerical uncertainty over small state spaces, \textbf{classical planning} handles large combinatorial domains by representing states as structured sets of logical predicates rather than atomic IDs.
+
+\subsection{STRIPS Representation}
+Introduced by Fikes and Nilsson \cite{fikes1971strips}, \textbf{STRIPS} (Stanford Research Institute Problem Solver) models:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{States:} Conjunctions of positive ground literals (e.g., $\text{Verified}(\text{Student}) \land \text{FeesPaid}(\text{Student})$) under the closed-world assumption (unmentioned facts are false).
+    \item \textbf{Action Schemas:} Defined by parameters, \textbf{Precondition} (literals that must be true before execution), and \textbf{Effect}---split into an \emph{Add list} (facts made true) and a \emph{Delete list} (negated facts removed).
+\end{itemize}
+
+\subsection{Solving the Frame Problem in Classical Planning}
+Early automated theorem provers tripped over the \textbf{Frame Problem}: when an agent performs \texttt{reserve-slot(s101, slot\_fri\_10am)}, how does the system know that irrelevant facts---such as \texttt{free(slot\_sat\_2pm)} or library clearance flags for every other student on campus---remain unchanged? Writing explicit ``frame axioms'' stating that every action leaves every unrelated predicate untouched explodes quadratically in action count times predicate count. STRIPS resolves the frame problem syntactically via the \textbf{STRIPS assumption}: any ground literal \emph{not} listed in an action's Add or Delete effects is assumed automatically invariant across that transition. PDDL preserves this convention cleanly, letting engineers specify only what changes.
+
+\subsection{PDDL (Planning Domain Definition Language)}
+\textbf{PDDL} \cite{mcdermott1998pddl} standardizes STRIPS into two clean files: a reusable \emph{domain} file (predicates and action schemas) and a task-specific \emph{problem} file (objects, initial state, and goal). Below is a compact PDDL domain for our Campus Assistant booking an exam slot:
+
+\begin{lstlisting}[language={},caption={PDDL Domain Snippet for Campus Exam Slot Verification and Booking}]
+(define (domain campus-exam)
+  (:requirements :strips :typing)
+  (:types student slot)
+  (:predicates (eligible ?s - student) (free ?l - slot) (booked ?s - student ?l - slot))
+  (:action verify-eligibility
+    :parameters (?s - student)
+    :precondition (not (eligible ?s))
+    :effect (eligible ?s))
+  (:action reserve-slot
+    :parameters (?s - student ?l - slot)
+    :precondition (and (eligible ?s) (free ?l))
+    :effect (and (booked ?s ?l) (not (free ?l)))))
+\end{lstlisting}
+
+Paired with the reusable domain above, a task-specific PDDL \emph{problem} file binds concrete objects, the initial world state, and the target goal state:
+\begin{lstlisting}[language={},caption={Companion PDDL Problem File for Booking Student 22CS101}]
+(define (problem book-22cs101)
+  (:domain campus-exam)
+  (:objects s101 - student slot_fri_10am slot_sat_2pm - slot)
+  (:init (free slot_fri_10am) (free slot_sat_2pm))
+  (:goal (booked s101 slot_fri_10am)))
+\end{lstlisting}
+Forward state-space search from \texttt{(:init)} verifies that \texttt{reserve-slot} cannot fire initially because \texttt{(eligible s101)} is absent (closed-world assumption); hence the planner must apply \texttt{verify-eligibility(s101)} first, followed by \texttt{reserve-slot(s101, slot\_fri\_10am)}. In larger campus domains spanning dozens of rooms and hundreds of students, unconstrained forward search explores irrelevant slot combinations unless guided by an admissible planning heuristic such as \emph{delete-relaxation} ($h^+$ or FF heuristic), which estimates plan length by temporarily ignoring delete effects. Similarly, \textbf{Goal-Stack (Backward/Regression) Search} begins from the target goal predicates \texttt{(booked s101 slot\_fri\_10am)} and reasons backward over which action's Add list could satisfy each open sub-goal while ensuring preconditions remain consistent.
+
+\section{Hierarchical Planning and Goal Decomposition}
+\label{sec:hierarchical_planning}
+
+\index{Hierarchical Task Networks (HTN)}
+\index{Pre-Act}
+\index{POLARIS}
+Complex real-world goals often require hundreds of primitive steps, making flat STRIPS search intractable. \textbf{Hierarchical Task Networks (HTNs)} organize actions into high-level \emph{compound tasks} that recursively decompose via predefined \emph{methods} into primitive executable operators \cite{russell2020aima} (Figure~\ref{fig:htn_campus}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.6cm and 0.5cm,
+    topn/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=3.4cm, minimum height=0.6cm, font=\scriptsize\bfseries, align=center},
+    mid/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=2.4cm, minimum height=0.55cm, font=\scriptsize\bfseries, align=center},
+    leaf/.style={rectangle, draw=agenticdark, fill=white, rounded corners=2pt, minimum width=1.9cm, minimum height=0.5cm, font=\scriptsize, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    \node[topn] (root) {Compound Task: Complete Thesis Viva Booking};
+    \node[mid, below left=0.8cm and 1.2cm of root] (m1) {Clear Lab Dues};
+    \node[mid, below right=0.8cm and 1.2cm of root] (m2) {Schedule Viva Slot};
+    \node[leaf, below left=0.75cm and -0.4cm of m1] (l1) {Check Library};
+    \node[leaf, below right=0.75cm and -0.4cm of m1] (l2) {Verify Lab Fees};
+    \node[leaf, below left=0.75cm and -0.4cm of m2] (l3) {Query Advisor};
+    \node[leaf, below right=0.75cm and -0.4cm of m2] (l4) {Reserve Room};
+    \draw[arr] (root) -- (m1); \draw[arr] (root) -- (m2);
+    \draw[arr] (m1) -- (l1); \draw[arr] (m1) -- (l2);
+    \draw[arr] (m2) -- (l3); \draw[arr] (m2) -- (l4);
+\end{tikzpicture}
+\caption{Hierarchical Task Network (HTN) Decomposition for Campus Thesis Viva Booking}
+\label{fig:htn_campus}
+\end{figure}
+
+Building on this hierarchical heritage, modern agentic reasoning operates across three complementary layers:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Foundational Agentic Reasoning:} Single-agent task decomposition, tool invocation, vector search, and state tracking.
+    \item \textbf{Self-Evolving Agentic Reasoning:} Refining plans across episodes using stored experiences, human feedback, and reflection.
+    \item \textbf{Collective Multi-Agent Reasoning:} Delegating subtasks across specialized agents using communication protocols and conflict resolution.
+\end{enumerate}
+
+\begin{goingdeeper}[Predictive Planning (Pre-Act) and Typed Enterprise Plans (POLARIS)]
+Standard reactive LLM loops (such as single-step ReAct \cite{yao2023react}) can drift or compound errors when a tool fails mid-trajectory. Two modern planning architectures address this gap:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Pre-Act (Predictive Multi-Step Planning):} Formulates an explicit $n$-step sequence $S = \{s_1, \dots, s_n, s_{fa}\}$ together with predicted observations \cite{rawat2025preact}. At each step $i$, actual observation $o_i$ is compared against the forecast, and the accumulated history $C_t = \{(a_1, o_1), \dots, (a_i, o_i)\}$ conditions replanning of remaining steps.
+    \item \textbf{POLARIS (Governed Typed Plan Synthesis):} In enterprise back-office automation, candidate plans are compiled as type-checked Directed Acyclic Graphs (DAGs) with strict I/O contracts, selected by a scoring rubric, repaired inside bounded validator loops, and checked against Policy-as-Code rules before side effects occur.
+\end{itemize}
+\end{goingdeeper}
+
+\section{From Classical Planning to LLM-Based Planning}
+\label{sec:bridge_classical_llm}
+
+\index{LLM-Based Planning}
+Why do modern agents need Large Language Models if classical search, MDPs, and PDDL already exist? And conversely, why can LLMs not replace classical planners completely? Table~\ref{tab:classical_vs_llm_planning} summarizes the complementary strengths that set the stage for Part~II.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Classical Symbolic Planning vs.\ LLM-Based Planning (Bridge to Part~II)}
+\label{tab:classical_vs_llm_planning}
+\begin{tabularx}{\textwidth}{p{2.7cm}XX}
+\toprule
+\textbf{Criterion} & \textbf{Classical Planning (Search / MDP / PDDL)} & \textbf{LLM-Based Planning} \\
+\midrule
+\textbf{Input Representation} & Requires formal state/action predicates or transition tables & Accepts messy natural language, PDFs, and unstructured web context \\
+\addlinespace
+\textbf{Correctness Guarantee} & Sound and optimal under model assumptions & Heuristic and probabilistic; prone to constraint hallucination \\
+\addlinespace
+\textbf{Open-World Flexibility} & Brittle outside modeled predicates (closed-world assumption) & Generalizes smoothly across unseen domains and tools \\
+\addlinespace
+\textbf{Best Synergy (Neuro-Symbolic)} & Executes verified solvers and typed DAGs & Translates user intent into formal constraints and plans \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{casestudybox}[Campus Assistant Agent: Planning an End-of-Semester Lab Clearance]
+\textbf{Scenario:} A final-year student asks the Campus Assistant: \emph{``Clear my lab dues and book my thesis viva slot before Friday.''} \\
+\textbf{Hybrid Planning Solution:} The LLM front-end extracts structured constraints (student ID, Friday deadline) and translates them into a hierarchical task plan: (1) check library + chemistry + computing lab dues in parallel, (2) verify advisor availability, (3) apply a PDDL/constraint check ensuring viva follows dues clearance, and (4) present the highest-utility slot (MEU combining minimal travel gap and advisor preference) for student confirmation.\\
+\textbf{Discussion:} Why is checking preconditions deterministically before reserving the viva slot safer than letting an LLM guess step order?
+\end{casestudybox}
+
+\begin{pausereflect}[MDP Discounting & Risk Trade-Offs]
+Consider the $3\times 4$ Gridworld from Lab~4 with $-1.0$ hazard and $+1.0$ goal. If a student sets living penalty $R = -2.0$ per step instead of $-0.04$, why does the optimal policy switch from taking the safe long route around the wall to rushing straight toward the terminal state---even risking the $-1.0$ pit?
+\end{pausereflect}
+
+\begin{indiancontext}[Search, MDP Dispatch & Timetable Planning in Indian Campuses and Transit]
+Classical planning and MDPs remain indispensable in cost-sensitive Indian infrastructure where zero hallucination tolerance applies: (1) university semester exam timetabling across thousands of shared classrooms and elective clashes (modeled via PDDL / constraint satisfaction rather than pure LLMs), (2) Indian Railways waitlisted ticket confirmation forecasting and optimal multi-hop routing via $A^*$, and (3) monsoon flood-relief boat/supply dispatch modeled as stochastic MDPs accounting for road closures.
+\end{indiancontext}
+
+\begin{miniprojectbox}[Stage 3: Adding Planning to Your Campus Assistant]
+Extend your Chapter~2 prototype by modeling one campus workflow as either (a) a weighted graph solved by $A^*$ in Python, or (b) a 6-state MDP solved by Value Iteration. Document the states, actions, rewards/costs, and resulting optimal policy.
+\end{miniprojectbox}
+
+\section{Uninformed Search Walkthrough, Discount Sensitivity, and Reward Shaping}
+\label{sec:search_shaping_walkthrough}
+
+\index{Reward Shaping}
+\index{Discount Factor Sensitivity}
+To cement how search strategies differ visually and how MDP reward design avoids unintended shortcuts, let us trace both concepts concretely on two compact university problems.
+
+\subsection{Uninformed Search Expansion Trace on a 5-Stop Campus Network}
+Suppose a campus shuttle starts at \texttt{MainGate} ($S$) with target \texttt{InnovHub} ($G$). Edges are: $S \to \text{Library}$ (cost $2$), $S \to \text{Hostel}$ (cost $5$), $\text{Library} \to \text{Academic}$ (cost $4$), $\text{Library} \to \text{Hostel}$ (cost $1$), $\text{Hostel} \to G$ (cost $2$), and $\text{Academic} \to G$ (cost $3$). Alphabetical tie-breaking applies:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{BFS (Minimum Hops):} Level~0 pops $S$. Level~1 pops $\text{Hostel}$ (discovers $G$ in 2 hops via $S \to \text{Hostel} \to G$, total weighted cost $7$!) and $\text{Library}$. Notice BFS halts on the shortest hop path ($2$ hops, cost $7$), completely missing the cheaper $3$-hop route $S \to \text{Library} \to \text{Hostel} \to G$ (cost $2+1+2 = 5$)!
+    \item \textbf{DFS (Deepest First):} From $S$, pushes $\text{Library}, \text{Hostel}$; pops $\text{Academic}$ first from $\text{Library}$, diving straight down $S \to \text{Library} \to \text{Academic} \to G$ (cost $9$!) before ever backtracking to check the shorter path through $\text{Hostel}$.
+    \item \textbf{UCS (Lowest Cumulative Cost $g$):} Priority queue pops $S(0)$, then $\text{Library}(2)$, then relaxes $\text{Hostel}$ to cost $2+1=3$, pops $\text{Hostel}(3)$, queues $G(5)$, pops $\text{Academic}(6)$, and finally pops $G(5)$---guaranteeing the true minimum cost path $5$!
+\end{enumerate}
+
+\subsection{Why Arbitrary Reward Bonuses Corrupt MDPs: Potential-Based Shaping}
+In sparse-reward campus tasks (receiving $+100$ only when an entire 15-step workflow finishes), Q-Learning or Value Iteration can struggle to discover rare goal paths. A natural temptation is adding ad-hoc intermediate milestone rewards---say $+5$ whenever the agent opens the library clearance screen. \textbf{Dangerous Pitfall:} If closing and re-opening that screen gives $+5$ repeatedly with small discount penalty, an optimal policy learns to cycle endlessly opening and closing the screen without ever finishing the goal (\emph{reward hacking})!
+
+Ng, Harada, and Russell proved an elegant mathematical safeguard: \textbf{Potential-Based Reward Shaping}. Define any bounded scalar potential function $\Phi(s) \in \R$ over states (like negative estimated distance to goal) and modify rewards strictly by discounted potential differences:
+\begin{equation}
+R'(s, a, s') = R(s, a, s') + \gamma\,\Phi(s') - \Phi(s)
+\label{eq:potential_shaping}
+\end{equation}
+Along any closed loop $s_0 \to s_1 \to \dots \to s_0$, intermediate shaping terms telescope and cancel up to discounting: $\sum_{t=0}^{k-1} \gamma^t (\gamma\Phi(s_{t+1}) - \Phi(s_t)) = \gamma^k\Phi(s_k) - \Phi(s_0) = (\gamma^k - 1)\Phi(s_0) \le 0$ when $\Phi \ge 0$. Thus potential shaping speeds up learning dramatically while guaranteeing the exact same optimal policy $\pi^*$!
+
+\subsection{Python Forward State-Space STRIPS Planner (Campus Exam Booking)}
+Connecting Section~\ref{sec:classical_planning} directly to executable code, the tiny forward-BFS planner below synthesizes the exact 2-step PDDL plan solving \texttt{book-22cs101} (tested offline on Python~3.10.9).
+
+\begin{tryitbox}[Minimal Forward-Search STRIPS Planner in Python (Python 3.10+)]
+\begin{lstlisting}[caption={Deterministic STRIPS State-Space Forward Planner (Tested Python 3.10.9)}]
+from collections import deque
+
+def strips_plan(init_facts: frozenset, goal_facts: frozenset, actions: list[dict]):
+    queue = deque([(init_facts, [])])
+    visited = {init_facts}
+    while queue:
+        state, plan = queue.popleft()
+        if goal_facts.issubset(state):
+            return plan
+        for act in actions:
+            if act["pre"].issubset(state):
+                nxt = (state - act["del"]) | act["add"]
+                if nxt not in visited:
+                    visited.add(nxt)
+                    queue.append((nxt, plan + [act["name"]]))
+    return None
+
+ACTIONS = [
+    {"name": "verify_eligibility(s101)", "pre": frozenset(), "add": frozenset({"eligible"}), "del": frozenset()},
+    {"name": "reserve_slot(s101, fri_10am)", "pre": frozenset({"eligible", "free_fri"}),
+     "add": frozenset({"booked_fri"}), "del": frozenset({"free_fri"})},
+]
+print("STRIPS Plan:", strips_plan(frozenset({"free_fri"}), frozenset({"booked_fri"}), ACTIONS))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Multi-Step Value Iteration Walkthrough & Heuristic Design Principles}
+\label{sec:vi_trace_heuristics_ch3}
+
+Understanding dynamic programming and heuristic search becomes intuitive once students trace numerical updates completely by hand and learn systematic ways to construct admissible heuristics.
+
+\subsection{Complete 3-State Campus Study--Exam Value Iteration Trace}
+Suppose a simplified student semester scheduler has three non-terminal states: \texttt{Unprepared} ($U$), \texttt{PartiallyReady} ($P$), and terminal \texttt{ExamCleared} ($G$, $V(G)=0$), with discount $\gamma = 0.8$ and living penalty $-1$ per study block. Available actions: \texttt{StudyHard} (moves $U \to P$ with prob $0.8$, stays $U$ with $0.2$; moves $P \to G$ with $0.9$, stays $P$ with $0.1$, final reward $+10$ upon entering $G$) and \texttt{Rest} (stays in place safely, reward $0$). Starting from $V_0(U) = V_0(P) = 0$:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Sweep 1:} At state $P$, \texttt{StudyHard} yields $-1 + 0.8[0.9(10 + 0) + 0.1(0)] = +6.20$ vs.\ \texttt{Rest} ($0.0$). So $V_1(P) = 6.20$. At state $U$, \texttt{StudyHard} yields $-1 + 0.8[0.8(0) + 0.2(0)] = -1.0 < 0$, whereas \texttt{Rest} yields $0.0$. Wait---only once Sweep~1 discovers the value at $P$ does $U$ realize studying toward $P$ pays off! So $V_1(U) = 0.0$.
+    \item \textbf{Sweep 2:} At state $P$, $V_2(P) = -1 + 0.8[0.9(10) + 0.1(6.20)] = -1 + 0.8(9.62) = 6.696$. Now propagating backward to $U$, \texttt{StudyHard} yields $-1 + 0.8[0.8(6.20) + 0.2(0)] = -1 + 3.968 = +2.968 > 0$! Thus after two sweeps, values propagate smoothly backward from the goal like ripples on water, flipping the optimal action at $U$ cleanly from \texttt{Rest} to \texttt{StudyHard}.
+\end{itemize}
+
+\subsection{How Engineers Invent Admissible Heuristics via Problem Relaxation}
+Where do clean admissible heuristics $h(n) \le h^*(n)$ come from? By \textbf{relaxing constraints} on the real problem! Any optimal solution cost on a \emph{simplified} version of a task (fewer constraints, fewer obstacles) is guaranteed mathematically never to exceed the true shortest path cost of the constrained original problem:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Campus Map Navigation:} Removing building walls turns constrained corridor walking into straight-line \emph{Euclidean distance}, or allowing movement along grid axes without obstacles gives \emph{Manhattan distance}. Both are strictly $\le$ real detour paths!
+    \item \textbf{PDDL Multi-Step Planning:} Temporarily ignoring all action \emph{Delete effects} (the \textbf{delete-relaxation} heuristic $h^+$) means once a fact like \texttt{eligible(s101)} becomes true, it stays true forever—yielding fast polynomial lower bounds on how many tool calls remain to satisfy all goal predicates.
+\end{itemize}
+
+\section{Expectimax, Minimax, and HTN Viva Scheduling Trace}
+\label{sec:expectimax_htn_trace_ch3}
+
+\index{Expectimax}
+\index{Minimax}
+When an agent shares an environment with either \emph{adversarial opponents} or \emph{stochastic chance events}, deterministic $A^*$ search generalizes naturally into game and chance trees:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Minimax (Adversarial Environments):} Assumes an active opponent minimizes the agent's utility at alternating plies ($\min_{a_{\text{opp}}}$ inside $\max_{a_{\text{agent}}}$), with \textbf{Alpha--Beta pruning} discarding provably dominated branches without changing optimal root move values.
+    \item \textbf{Expectimax (Stochastic Environments):} Replaces adversarial $\min$ nodes with \textbf{chance nodes} computing probability-weighted expectation $\sum_i P(c_i) V(c_i)$. For instance, choosing between sending an automated SMS alert directly (utility $+8$ reliably) vs.\ triggering a live video link ($p=0.7$ high utility $+15$, $p=0.3$ rural bandwidth drop $-5$) evaluates chance utility $0.7(15) + 0.3(-5) = +9.0 > +8.0$.
+\end{itemize}
+
+\subsection{Complete HTN Method Decomposition Walkthrough}
+Look back at Figure~\ref{fig:htn_campus}. Why does an HTN planner expand compound tasks vastly faster than flat STRIPS search across a 40-tool university ERP? Because domain experts encode \emph{hierarchical methods} enforcing valid institutional idioms upfront: method \texttt{ScheduleThesisViva(student)} splits strictly into ordered sub-tasks \texttt{ClearLabDues(student) $\prec$ BookVivaSlot(student)}. Any candidate action trying to call \texttt{ReserveRoom} prior to clearing library and computing lab holds is pruned immediately by method ordering constraints without ever exploring doomed search branches!
+
+\begin{tryitbox}[Iterative Deepening DFS (IDDFS) Bounded-Memory Route Search (Python 3.10+)]
+Demonstrating IDDFS finding the shortest-hop campus corridor path using only $\mathcal{O}(bd)$ recursion depth memory instead of BFS's exponential queue (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Iterative Deepening DFS Path Finder on Campus Graph (Tested Python 3.10.9)}]
+ADJ = {"Gate": ["Lib", "Admin"], "Lib": ["CSE_Lab"], "Admin": ["ExamCell"], "CSE_Lab": ["VivaHall"], "ExamCell": ["VivaHall"], "VivaHall": []}
+
+def dls(node, goal, limit, path):
+    if node == goal: return path
+    if limit <= 0: return None
+    for nxt in ADJ.get(node, []):
+        res = dls(nxt, goal, limit - 1, path + [nxt])
+        if res: return res
+    return None
+
+def iddfs(start, goal, max_depth=5):
+    for d in range(max_depth + 1):
+        ans = dls(start, goal, d, [start])
+        if ans: return d, ans
+    return None
+
+print("IDDFS shortest hops:", iddfs("Gate", "VivaHall"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Heuristic Intuition: Why Overestimation Breaks $A^*$ Optimality}
+\label{sec:ch3_heuristic_counterexample}
+
+Students frequently memorise the inequality $0 \le h(n) \le h^*(n)$ (\textit{admissibility}) without seeing concretely why violating it misleads graph search. Consider three nodes routing a campus shuttle from Hostel Gate ($S$) to Lab Block ($G$): a direct highway bypass edge $S \to G$ with exact distance $8\text{ km}$, and a two-hop detour $S \to M$ ($3\text{ km}$) followed by $M \to G$ ($3\text{ km}$), giving true optimal cost $6\text{ km}$.
+\begin{itemize}
+    \item \textbf{Case 1 --- Admissible Heuristic ($h(S)=5, h(M)=2, h(G)=0$):} Both paths evaluate honestly: $f(S \to G) = 8 + 0 = 8$, whereas expanding $M$ gives $f(S \to M) = 3 + 2 = 5 < 8$. Search pops $M$ first and discovers optimal total path $S \to M \to G$ at cost $6$.
+    \item \textbf{Case 2 --- Inadmissible Overestimate ($h(M) = 6 > h^*(M) = 3$):} Now $f(S \to M) = 3 + 6 = 9 > 8$. Because the inflated heuristic exaggerates remaining distance through $M$, $A^*$ pops terminal goal $G$ along the inferior $8\text{ km}$ direct edge and terminates prematurely, missing the $6\text{ km}$ shortcut!
+\end{itemize}
+Designing admissible heuristics via physical Euclidean bounds or relaxed sub-problems guarantees mathematical optimality without sacrificing search speed.
+
+\section{Discount Factor ($\gamma$) Sensitivity in Long-Horizon Campus Policies}
+\label{sec:ch3_discount_sensitivity}
+
+Inside Markov Decision Processes, the discount factor $\gamma \in [0, 1)$ encodes how aggressively an agent prefers immediate rewards over delayed pay-offs. Compare two study strategies across a $3$-semester horizon where Course Choice $A$ gives small immediate relief $(r_0 = +2, r_1 = 0, r_2 = 0)$ whereas Honours Track $B$ demands initial effort $(r_0 = 0, r_1 = 0, r_2 = +6)$:
+\begin{itemize}
+    \item \textbf{Myopic Agent ($\gamma = 0.30$):} $G_A = 2.0$, whereas $G_B = 0 + 0 + 0.30^2 \times 6 = 0.54$. Option $A$ wins cleanly.
+    \item \textbf{Far-Sighted Agent ($\gamma = 0.90$):} $G_A = 2.0$, whereas $G_B = 0.90^2 \times 6 = 4.86$. Option $B$ wins decisively.
+\end{itemize}
+Picking overly tiny $\gamma$ values causes logistics or planning agents to defer preventive maintenance until emergencies explode later.
+
+\section{Worked PDDL Domain Anatomy: Campus Room Booking Planner}
+\label{sec:ch3_pddl_anatomy}
+
+To bridge theoretical state spaces cleanly with executable symbolic planners \cite{mcdermott1998pddl}, trace every block of a minimal Planning Domain Definition Language (PDDL) specification reserving smart seminar rooms without time-slot collisions:
+\begin{itemize}
+    \item \textbf{Domain Predicates:} Express atomic world facts cleanly via typed boolean relations: \texttt{(room-free ?r ?t)} tracks unoccupied room-hour pairs, \texttt{(has-projector ?r)} checks AV hardware readiness, and \texttt{(booked ?e ?r ?t)} records assigned event slots.
+    \item \textbf{Typed Operator Schema (\texttt{:action reserve-seminar}):} Declares explicit parameters \texttt{(?e - event ?r - room ?t - slot)}, mandatory conjunctive preconditions \texttt{(and (room-free ?r ?t) (has-projector ?r))}, and atomic post-condition effects \texttt{(and (booked ?e ?r ?t) (not (room-free ?r ?t)))}.
+    \item \textbf{Closed-World Assumption vs.\ LLM Hallucination:} Symbolic planners treat every omitted predicate strictly as \texttt{False} unless asserted in \texttt{:init} or inferred cleanly through operator effects—preventing accidental phantom bookings that unconstrained free-text generation frequently suffers.
+\end{itemize}
+
+\section{Summary}
+\label{sec:summary_ch3}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Utility Theory} and the \textbf{Maximum Expected Utility (MEU)} principle govern rational decisions under probabilistic uncertainty.
+    \item \textbf{Uninformed search} (BFS, DFS, UCS) explores state spaces without domain estimates, whereas \textbf{$A^*$ search} uses $f(n)=g(n)+h(n)$ and guarantees optimality with admissible/consistent heuristics.
+    \item \textbf{MDPs} formalize sequential stochastic control via $\langle \mathcal{S}, \mathcal{A}, P, R, \gamma \rangle$ and the \textbf{Bellman expectation and optimality equations}.
+    \item \textbf{Value Iteration} and \textbf{Policy Iteration} compute optimal policies $\pi^*$ by dynamic programming over known transition and reward models.
+    \item \textbf{POMDPs} extend MDPs to partial observability via observation models $\mathcal{O}(o \mid s', a)$ and Bayesian belief updates $b'(s')$.
+    \item \textbf{STRIPS} and \textbf{PDDL} encode factored planning problems with explicit preconditions and effects, while \textbf{HTNs} decompose complex goals hierarchically.
+    \item Modern agentic planning bridges classical rigor and LLM flexibility through predictive planning (\textit{Pre-Act}), typed DAGs (\textit{POLARIS}), and neuro-symbolic hybrids explored in Part~II.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Expected Utility, Admissible Heuristic, $A^*$ Search, Markov Decision Process (MDP), Bellman Equations, Value Iteration, Policy Iteration, POMDP, Belief State, STRIPS, PDDL, Hierarchical Task Network (HTN).
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which condition guarantees that $A^*$ tree search returns an optimal path? (a) $h(n) \ge h^*(n)$, (b) $0 \le h(n) \le h^*(n)$, (c) $h(n) = g(n)$, (d) $b = 2$.
+    \item State the Markov property in one sentence.
+    \item List the seven components of a POMDP tuple.
+    \item In STRIPS, what are the Add list and Delete list of an action?
+    \item Why can Greedy Best-First Search return a suboptimal path even with an admissible heuristic?
+    \item What is the space complexity of Iterative Deepening DFS (IDDFS) compared to standard BFS?
+    \item True or False: Policy Iteration evaluates a policy using the Bellman \emph{Expectation} equation before performing a greedy policy improvement sweep.
+    \item Under the closed-world assumption in PDDL, what is the truth value of a ground predicate omitted from the \texttt{(:init)} block?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare BFS, Uniform-Cost Search, and $A^*$ in terms of completeness, optimality, and memory requirements.
+    \item Explain the difference between the Bellman Expectation Equation for $V^\pi(s)$ and the Bellman Optimality Equation for $V^*(s)$.
+    \item How does Hierarchical Task Network (HTN) planning reduce search complexity compared to flat STRIPS planning?
+    \item Why do POMDPs replace raw physical states $s$ with continuous belief vectors $b(s)$, and how does Bayes' rule update $b'(s')$?
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} For the 1D corridor MDP in Section~\ref{sec:value_policy_iteration}, compute $V_3(s_1)$ and $V_3(s_2)$ manually using $\gamma=0.9$, $R=-1$, and transition probability $0.8$.
+    \item \textbf{Numerical:} Re-run the $A^*$ frontier trace in Table~\ref{tab:astar_trace} assuming the edge cost $A\to B$ increases from $2$ to $4$. Which path wins ($S\to A\to C\to G$ vs.\ $S\to B\to G$)?
+    \item \textbf{Coding:} Implement $A^*$ search in Python on a $10\times 10$ campus map grid with blocked buildings using Manhattan distance as $h(n)$, and verify that $h$ is admissible.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Model a web-based university fee-payment agent as a POMDP: define hidden states $\mathcal{S}$, actions $\mathcal{A}$, observations $\Omega$, failure rewards, and explain how belief tracking prevents double payments when a gateway times out.
+    \item Write a complete PDDL domain and problem specification for a Campus Placement Agent that must verify student CGPA, collect resume PDFs, check company eligibility, and schedule an interview slot.
+    \item Contrast Policy Iteration vs.\ Value Iteration convergence behavior as discount factor $\gamma \to 0.999$. Why does each Policy Iteration sweep require solving $|\mathcal{S}|$ linear equations?
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Analyze why pure LLM planning fails on strict constraint-satisfaction tasks (such as timetabling 60 university courses without room clashes) and design a neuro-symbolic architecture combining an LLM intent parser with a PDDL or constraint solver.
+    \item Design an end-to-end hybrid planner (LLM translator + HTN decomposer + POMDP verification layer) for automated university exam-seat allocation and student grievance resolution under noisy ERP updates.
+\end{enumerate}
+
+% Unified references for Chapter 3 resolve through references.bib at the end of the textbook.

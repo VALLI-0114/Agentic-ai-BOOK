@@ -1,0 +1,662 @@
+% =============================================================================
+% chapter12.tex -- Chapter 12: Evaluating and Observing Agents
+% =============================================================================
+\chapter{Evaluating and Observing Agents}
+\label{ch:evaluating_observing_agents}
+
+\begin{learningobjectives}[Chapter 12 Learning Objectives (\cotag{CO4})]
+\textbf{Prerequisites:} Chapter~6 (RAG metrics), Chapter~7 (tool use), and Chapter~11 (execution loops and failure modes).\\
+\textbf{Why This Chapter Matters:} You cannot improve or safely ship an autonomous agent if you cannot measure whether it actually solves tasks, how reliably it invokes tools across repeated trials, what it costs, and where multi-step trajectories fail. Evaluation and observability turn prompt tinkering into disciplined software engineering.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Explain why static single-turn NLP benchmarks are insufficient for evaluating multi-step, tool-using agents.
+    \item \bloomtag{L2}{Understand} Distinguish outcome metrics (\texttt{Pass@k}, \texttt{Pass\textasciicircum k}), trajectory metrics, cost/latency metrics, and RAG faithfulness, as well as the scope and limits of SWE-bench, WebArena, and $\tau$-bench.
+    \item \bloomtag{L3}{Apply} Calibrate noisy LLM-as-a-Judge scores using the Rogan--Gladen estimator and build a Python evaluation harness with trace spans.
+    \item \bloomtag{L4}{Analyze} Design regression, adversarial, and observability pipelines using OpenTelemetry, LangSmith, Langfuse, or AgentOps.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Why Evaluating Agents Is Different}
+\label{sec:why_eval_different}
+
+\index{Agent Evaluation}
+Evaluating a traditional classifier or single-turn chatbot is relatively straightforward: feed an input prompt, compare the generated text against a reference answer using Exact Match, F1, or BLEU, and average over a test set. Autonomous agents break all three assumptions behind classical evaluation:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Multiple Valid Paths:} An agent might solve a campus scheduling task in 3 tool calls or 5 slightly different tool calls; strict string matching against one golden text answer falsely penalizes valid trajectories.
+    \item \textbf{Multi-Turn State \& Side Effects:} Correctness depends on final \textbf{environment state} (did the database row update accurately without corrupting other rows?) rather than prose fluency alone.
+    \item \textbf{Stochastic Variance Across Runs:} Because LLM decoding and external APIs vary across trials, an agent that succeeds once may fail on a second identical run.
+    \item \textbf{Compounding Cost and Latency:} A trajectory that arrives at the right answer after 18 redundant loops and \$0.80 of tokens may violate production SLAs.
+\end{enumerate}
+
+\section{Metrics: Task Success, Latency, Cost, Faithfulness}
+\label{sec:agent_metrics}
+
+\index{Evaluation Metrics}
+\index{Pass@k vs.\ Pass\textasciicircum k}
+Production agent evaluation tracks a balanced \textbf{Triple-Layer Metric Stack} covering final outcomes, intermediate trajectories, and system economics (Table~\ref{tab:agent_eval_metrics}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Three-Layer Evaluation Metrics for Autonomous Agents}
+\label{tab:agent_eval_metrics}
+\begin{tabularx}{\textwidth}{p{2.5cm}p{3.0cm}XX}
+\toprule
+\textbf{Layer} & \textbf{Metric} & \textbf{Mathematical Definition / Focus} & \textbf{What It Catches} \\
+\midrule
+\textbf{Outcome} & \texttt{Pass@1} & Fraction of tasks solved on first trial & Baseline capability \\
+\textbf{Outcome} & \texttt{Pass\textasciicircum k} (Consistency) & Probability all $k$ independent trials succeed \cite{yao2024taubench} & Stochastic flakiness in production \\
+\addlinespace
+\textbf{Trajectory} & Tool-Call Accuracy & Exact tool name + valid schema + right args & Hallucinated tools or parameter errors \\
+\textbf{Trajectory} & Step Efficiency & Optimal steps / actual steps taken & Redundant loops \& over-planning \\
+\addlinespace
+\textbf{Groundedness} & RAG Faithfulness & Supported claims / total generated claims & Parametric hallucinations over docs \\
+\addlinespace
+\textbf{System} & End-to-End Latency & $p_{50}, p_{95}$ wall-clock seconds per task & Slow API bottlenecks \& overthinking \\
+\textbf{System} & Cost per Solved Task & Total token + tool cost / successful tasks & Runaway retry loops \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Notice the critical distinction introduced by $\tau$-bench \cite{yao2024taubench} between \texttt{Pass@k} (at least 1 of $k$ trials succeeds---useful for code search where tests filter candidates) and \texttt{Pass\textasciicircum k} (all $k$ independent trials succeed---essential for customer-facing or financial agents where users expect reliable consistency every time). Table~\ref{tab:pass_at_vs_pow} shows how multi-trial reliability drops sharply whenever per-trial accuracy $p < 1$:
+\begin{equation}
+\mathrm{Pass@}k = 1 - (1 - p)^k, \qquad \mathrm{Pass\textasciicircum}k = p^k.
+\label{eq:pass_k_formulas}
+\end{equation}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of \texttt{Pass@k} vs.\ \texttt{Pass\textasciicircum k} Across Per-Trial Success Rates $p$}
+\label{tab:pass_at_vs_pow}
+\begin{tabularx}{\textwidth}{c c c c c}
+\toprule
+\textbf{Single-Trial $p$} & \textbf{\texttt{Pass@3}} & \textbf{\texttt{Pass\textasciicircum 3}} & \textbf{\texttt{Pass@5}} & \textbf{\texttt{Pass\textasciicircum 5}} \\
+\midrule
+$0.50$ & $0.875$ & $0.125$ & $0.969$ & $0.031$ \\
+$0.70$ & $0.973$ & $0.343$ & $0.998$ & $0.168$ \\
+$0.90$ & $0.999$ & $0.729$ & $>0.999$ & $0.590$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Agent Failure Taxonomy for Trace Auditing}
+\label{sec:eval_failure_taxonomy}
+When telemetry dashboards show a $22\%$ task failure rate on golden evaluations, raw accuracy percentages do not reveal \emph{what engineering change} is needed. Auditors classify failed agent traces into five concrete diagnostic buckets:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Tool-Selection Error:} The agent called an inappropriate tool (e.g., running RAG search instead of querying the live attendance SQL endpoint) or invented a non-existent tool name. \emph{Fix:} Refine tool docstrings, few-shot tool routing examples, or semantic router thresholds.
+    \item \textbf{Parameter / Schema Error:} Right tool selected, wrong types or missing required filters (e.g., passing \texttt{"CS 402"} with a space instead of canonical \texttt{"CS402"}). \emph{Fix:} Enforce Pydantic enums, canonicalizers, and SQL dry-run validators.
+    \item \textbf{Faithfulness / Context Synthesis Error:} Correct evidence retrieved, yet final response hallucinated an extra rule or inverted negation. \emph{Fix:} Lower decoding temperature, enforce inline chunk citations, or tighten generation prompts.
+    \item \textbf{Loop / Oscillation Failure:} Agent repeats identical invalid tool arguments until hitting \texttt{max\_steps}. \emph{Fix:} Add visited-action cycle breakers and clearer tool error diagnostics returning actionable hints.
+    \item \textbf{Policy / Early Termination Error:} Agent skips mandatory HITL verification or terminates with \emph{``I cannot help''} when a valid fallback tool existed.
+\end{enumerate}
+
+\section{Benchmarks: SWE-bench, WebArena, $\tau$-bench and Others}
+\label{sec:benchmarks}
+
+\index{SWE-bench}
+\index{WebArena}
+\index{tau-bench@$\tau$-bench}
+Modern agent benchmarks execute inside real sandboxed containers or simulated APIs to verify actual state changes rather than text similarity (Figure~\ref{fig:triple_layer_eval} and Table~\ref{tab:agent_benchmarks}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig8_7.jpg}
+    \caption{Triple-Layer Evaluation: Outcome, Trajectory, and System Feedback}
+    \label{fig:triple_layer_eval}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Major Agent Benchmarks: What They Measure and Their Scope Limits}
+\label{tab:agent_benchmarks}
+\begin{tabularx}{\textwidth}{p{2.4cm}p{2.7cm}XX}
+\toprule
+\textbf{Benchmark} & \textbf{Environment} & \textbf{What It Tests} & \textbf{What It Does NOT Test} \\
+\midrule
+\textbf{SWE-bench Verified} \cite{jimenez2024swebench} & Real Python GitHub repos in Docker & Generating repository patches that pass unit tests & Greenfield system design, UI/UX, or non-Python multi-service ops \\
+\addlinespace
+\textbf{WebArena} \cite{zhou2024webarena} & Self-hosted e-commerce, GitLab, forum web apps & Multi-step browser navigation \& DOM state changes & Real-time adversarial CAPTCHAs or mobile native apps \\
+\addlinespace
+\textbf{$\tau$-bench} \cite{yao2024taubench} & Simulated retail \& airline policy APIs + user LLM & Multi-turn user clarification, policy adherence, \texttt{Pass\textasciicircum k} consistency & Visual perception or unstructured PDF ingestion \\
+\addlinespace
+\textbf{OSWorld} & Live Ubuntu / Windows desktop VMs & Cross-application GUI + bash workflows & Domain-specific enterprise ERP policies \\
+\addlinespace
+\textbf{BFCL} & Function-calling schema suite & Syntactic \& semantic accuracy of single/parallel tool calls & Long-horizon crash recovery or multi-agent negotiation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{commonpitfall}[Benchmark Over-Claiming and Contamination]
+Never claim that a high score on a coding benchmark (e.g., SWE-bench) proves an agent is safe for clinical triage or financial compliance, or that static QA scores predict multi-turn tool reliability. Moreover, public benchmarks can suffer from \textbf{data contamination} (test issues appearing in pre-training corpora). Always supplement public benchmarks with a private, domain-specific golden dataset refreshed regularly.
+\end{commonpitfall}
+
+\section{LLM-as-a-Judge and Its Limitations}
+\label{sec:llm_as_judge}
+
+\index{LLM-as-a-Judge}
+\index{Rogan--Gladen Estimator}
+Many real-world tasks---such as drafting a polite academic advising email or summarizing campus regulations---lack a single deterministic unit test. Using frontier or fine-tuned models as automated rubrics (\textbf{LLM-as-a-Judge}) \cite{zheng2023llmjudge} scales evaluation across thousands of traces (Figure~\ref{fig:system_eval_architecture}), typically via \textbf{pointwise scoring} (1--5 rubric), \textbf{binary pass/fail assertions}, or \textbf{pairwise comparison}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig9_3.jpg}
+    \caption{Automated Agent Evaluation and Data Governance Architecture}
+    \label{fig:system_eval_architecture}
+\end{figure}
+
+However, automated LLM judges exhibit four well-documented biases and blind spots:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Cross-Turn State Blindness:} General judges spot grammar errors easily but frequently miss subtle multi-turn state errors (e.g., an agent forgetting an earlier discount or policy constraint).
+    \item \textbf{Position \& Verbosity Bias:} Pairwise judges often favor the first response presented or longer, more verbose replies over concise accurate ones.
+    \item \textbf{Self-Preference Bias:} Judges tend to score completions from their own model family higher than equally good outputs from rival models.
+    \item \textbf{Imperfect Sensitivity and Specificity:} Because automated judges have non-zero False Positive and False Negative rates, raw observed pass/failure rates are biased estimates of true prevalence.
+\end{enumerate}
+
+\subsection{Calibrating Noisy Judges with the Rogan--Gladen Estimator}
+To obtain an unbiased estimate of true failure (or success) prevalence $P_{\text{true}}$ from a noisy binary LLM judge, measure the judge's \textbf{True Positive Rate (TPR / Sensitivity)} and \textbf{False Positive Rate (FPR $= 1 - \text{Specificity}$)} on a small human-annotated calibration set, then apply the \textbf{Rogan--Gladen estimator} \cite{rogan1978estimator}:
+\begin{equation}
+P_{\text{true}} = \frac{P_{\text{observed}} - \mathrm{FPR}}{\mathrm{TPR} - \mathrm{FPR}}
+\label{eq:rogan_gladen}
+\end{equation}
+(clipped to $[0, 1]$ whenever finite-sample fluctuations occur).
+
+\begin{keyconcept}[Worked Example: Rogan--Gladen Judge Calibration]
+Suppose an LLM judge flags $P_{\text{observed}} = 0.28$ ($28\%$) of $1{,}000$ Campus Assistant traces as policy failures. On a $100$-trace human audit, the judge has $\mathrm{TPR} = 0.85$ and $\mathrm{FPR} = 0.10$. The calibrated true failure rate is:
+\[
+P_{\text{true}} = \frac{0.28 - 0.10}{0.85 - 0.10} = \frac{0.18}{0.75} = 0.24 \; (24\%).
+\]
+Without calibration, the team would overestimate true failures by $4$ percentage points!
+\end{keyconcept}
+
+\begin{goingdeeper}[Mitigating Pairwise Position Bias, Self-Preference, & Inter-Rater Validation]
+When using an LLM judge to compare Candidate~A vs.\ Candidate~B outputs: (1) always run \textbf{position-swapped evaluation}---judge $(A, B)$ and $(B, A)$ and accept a win only if the judge agrees consistently across both orders (marking disagreements as ties); (2) strip model branding and normalize formatting; and (3) validate the automated judge against two independent human annotators on at least $50$ stratified traces, targeting inter-rater agreement \textbf{Cohen's $\kappa \ge 0.75$} before using the judge to gate CI/CD releases. Notice that high agreement ($r \approx 0.90$) on formatting checks does not imply reliability on subtle legal or medical policy judgements---validate $\kappa$ separately per domain rubric!
+\end{goingdeeper}
+
+\section{Regression, Adversarial and Stress Testing}
+\label{sec:regression_adversarial_testing}
+
+\index{Regression Testing}
+\index{Red-Teaming}
+Before deploying any prompt tweak, model upgrade, or RAG re-index, run three automated test suites in CI/CD:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Golden Trajectory Regression Suite:} $50$--$200$ representative user tasks with deterministic \textbf{trajectory assertions} (e.g., \texttt{assert "check\_attendance" in tools\_called}, \texttt{assert cost < 0.05}, \texttt{assert steps <= 6}). Note the statistical reliability rule: testing a prompt edit on only $10$ examples yields huge sampling variance (a $\pm 25\%$ $95\%$ Wilson interval), whereas $100+$ golden scenarios separate true regressions from decoding noise.
+    \item \textbf{Adversarial \& Red-Team Suite:} Indirect prompt injections, PII-extraction attempts, jailbreaks, and out-of-scope tool requests (Chapter~11).
+    \item \textbf{Chaos \& Stress Testing:} Mock tools that randomly return \texttt{HTTP 503}, malformed JSON, empty lists, or $10$-second delays to verify retries, circuit breakers, and loop containment cleanly before production load hits.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Chaos Fault-Injection Test Matrix for Pre-Release Agent Verification}
+\label{tab:chaos_matrix}
+\begin{tabularx}{\textwidth}{p{2.9cm}p{3.2cm}X}
+\toprule
+\textbf{Injected Fault} & \textbf{Failure Simulation} & \textbf{Verified Harness Recovery Telemetry} \\
+\midrule
+Gateway timeout & Sleep $> 5\text{ s}$ then raise timeout & Clean retry with backoff; idempotency key preserved \\
+Transient 429 burst & Return HTTP 429 twice & Circuit breaker avoids storm; graceful user notice \\
+Malformed tool JSON & Truncated JSON payload & Validator rejects safely; error hint prompts repair \\
+Empty vector retrieval & Return $0$ chunks & Generator abstains transparently without guessing \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Tracing and Observability: LangSmith, Langfuse, AgentOps}
+\label{sec:tracing_observability}
+
+\index{Observability}
+\index{Tracing}
+\index{LangSmith}
+\index{Langfuse}
+\index{AgentOps}
+When a 7-step agent produces a wrong answer, knowing only the final text tells you nothing about \emph{which} step failed. \textbf{Distributed tracing} models every user request as a hierarchical \textbf{Trace} composed of timed \textbf{Spans}: root agent span $\to$ LLM call spans (model, tokens, latency, prompt/output) $\to$ retriever spans (query, retrieved chunk IDs, scores) $\to$ tool spans (arguments, status, errors), as illustrated in Figure~\ref{fig:otel_trace_tree}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.5cm,
+    root/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=4.6cm, minimum height=0.55cm, font=\scriptsize\bfseries, align=center},
+    sp/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=2.4cm, minimum height=0.55cm, font=\scriptsize, align=center},
+    tl/.style={rectangle, draw=indiaframe, fill=indiabg, rounded corners=2pt, minimum width=2.4cm, minimum height=0.55cm, font=\scriptsize, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    \node[root] (tr) {Trace Root: \texttt{agent.run} (1{,}420 ms, \$0.004)};
+    \node[sp, below left=0.75cm and 0.6cm of tr] (s1) {\texttt{llm.plan}\\(410 ms, 620 tok)};
+    \node[sp, below=0.75cm of tr] (s2) {\texttt{rag.retrieve}\\(95 ms, 4 chunks)};
+    \node[tl, below right=0.75cm and 0.6cm of tr] (s3) {\texttt{tool.sql\_ro}\\(110 ms, status=OK)};
+    \draw[arr] (tr) -- (s1); \draw[arr] (tr) -- (s2); \draw[arr] (tr) -- (s3);
+\end{tikzpicture}
+\caption{OpenTelemetry Hierarchical Span Tree Capturing Latency, Tokens, and Tool Status}
+\label{fig:otel_trace_tree}
+\end{figure}
+
+Modern stacks increasingly align with \textbf{OpenTelemetry (OTel) GenAI semantic conventions} and leverage specialized platforms (Table~\ref{tab:observability_tools}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Popular Agent Observability and Tracing Platforms}
+\label{tab:observability_tools}
+\begin{tabularx}{\textwidth}{p{2.4cm}p{2.6cm}XX}
+\toprule
+\textbf{Platform} & \textbf{Deployment Model} & \textbf{Key Capabilities} & \textbf{Best Fit} \\
+\midrule
+\textbf{LangSmith} & Managed cloud / enterprise self-host & Deep LangChain/LangGraph traces, dataset evals, prompt playground & Teams already using LangChain/LangGraph \\
+\addlinespace
+\textbf{Langfuse} & Open-source (MIT) / self-host or cloud & Framework-agnostic traces, prompt versioning, LLM-judge evals, OTel & Universities \& privacy-sensitive self-hosting \\
+\addlinespace
+\textbf{AgentOps} & Cloud SaaS & Session replays, multi-agent cost/event graphs, failure analytics & Multi-agent session cost \& loop profiling \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Building a Simple Evaluation Harness}
+\label{sec:eval_harness}
+
+\index{Evaluation Harness}
+Below is a complete, framework-free Python evaluation harness logging structured spans, checking deterministic tool assertions, computing \texttt{Pass\textasciicircum k} style consistency, and calibrating judge scores (tested on Python~3.10.9; Lab~12 extends this with an LLM judge and tracing).
+
+\begin{tryitbox}[Lightweight Agent Evaluation \& Tracing Harness (Python 3.10+)]
+\begin{lstlisting}[caption={Agent Evaluation Harness with Span Tracing and Assertions (Tested Python 3.10.9)}]
+import time
+
+def run_campus_agent(query: str) -> dict:
+    t0 = time.perf_counter()
+    spans = []
+    if "attendance" in query.lower():
+        spans.append({"span": "tool:attendance", "ms": 12, "ok": True})
+        ans, tools = "Attendance is 82% (eligible).", ["attendance"]
+    else:
+        spans.append({"span": "rag:ordinance", "ms": 18, "ok": True})
+        ans, tools = "Exams start Nov 16.", ["rag_search"]
+    return {"answer": ans, "tools": tools, "spans": spans,
+            "latency_ms": round((time.perf_counter() - t0)*1000, 2)}
+
+GOLDEN = [
+    {"query": "Check my attendance", "req_tool": "attendance", "must_contain": "82%"},
+    {"query": "When do exams start?", "req_tool": "rag_search", "must_contain": "Nov 16"},
+]
+
+passed = 0
+for case in GOLDEN:
+    res = run_campus_agent(case["query"])
+    ok = (case["req_tool"] in res["tools"]) and (case["must_contain"] in res["answer"])
+    passed += int(ok)
+    print(f"Query='{case['query']}' -> ok={ok}, tools={res['tools']}, spans={len(res['spans'])}")
+print(f"Suite Pass Rate: {passed}/{len(GOLDEN)} ({100*passed/len(GOLDEN):.0f}%)")
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{tryitbox}[Automated Rogan--Gladen Judge Calibrator & Pass\textasciicircum k Estimator (Python 3.10+)]
+Teams scaling LLM judges pair human audit calibration factors (\texttt{tpr}, \texttt{fpr}) directly with reliability projections inside CI/CD release gates (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Rogan--Gladen Prevalence Corrector & Multi-Trial Consistency Check (Tested Python 3.10.9)}]
+def rogan_gladen(p_obs: float, tpr: float, fpr: float) -> float:
+    raw = (p_obs - fpr) / (tpr - fpr)
+    return round(max(0.0, min(1.0, raw)), 4)
+
+p_trial = 0.85
+print("Calibrated failure prevalence:", rogan_gladen(p_obs=0.28, tpr=0.85, fpr=0.10))
+print(f"Pass@3={1 - (1 - p_trial)**3:.3f} vs Pass^3={p_trial**3:.3f}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Paired Statistical Significance Testing for Agent Upgrades}
+\label{sec:paired_bootstrap_eval}
+
+\index{Paired Bootstrap Testing}
+When teams evaluate Prompt~v1 against Prompt~v2 on a golden suite of $N = 100$ queries and observe raw accuracy rise from $81\%$ to $85\%$, is v2 genuinely better or just lucky across noisy LLM draws? Rather than comparing unpaired aggregate averages, evaluation engineers run \textbf{paired comparisons} on identical task IDs (\texttt{v1[i]} vs.\ \texttt{v2[i]}) via nonparametric \textbf{paired bootstrap resampling}: repeatedly draw $N$ task indices with replacement ($B = 1{,}000$ resamples), compute score difference $\Delta = \bar{S}_{\text{v2}} - \bar{S}_{\text{v1}}$ per resample, and accept the upgrade cleanly when the $95\%$ confidence interval lies strictly above zero!
+
+\begin{tryitbox}[Paired Bootstrap Significance Test for Prompt/Agent A/B Evaluation (Python 3.10+)]
+This offline statistical checker tests whether Agent~v2 significantly outperforms Agent~v1 on shared golden task IDs without assuming normality (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Paired Bootstrap Confidence Interval for Agent Upgrades (Tested Python 3.10.9)}]
+import random
+random.seed(11)
+
+v1 = [1, 0, 1, 1, 0, 0, 1, 0, 1, 1] * 5  # 60% baseline
+v2 = [1, 1, 1, 1, 1, 0, 1, 1, 1, 1] * 5  # 90% upgrade
+diffs = []
+for _ in range(500):
+    idxs = [random.randrange(len(v1)) for _ in range(len(v1))]
+    diffs.append(sum(v2[i] - v1[i] for i in idxs) / len(v1))
+diffs.sort()
+print(f"Mean gain={sum(diffs)/len(diffs):+.3f}, 95% CI=[{diffs[12]:+.3f}, {diffs[487]:+.3f}]")
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{casestudybox}[Campus Assistant Agent: Debugging a Regression via Traces]
+\textbf{Scenario:} After updating the Campus Assistant's chunk size, overall helpdesk satisfaction drops, even though \texttt{Pass@1} on simple FAQs looks unchanged.\\
+\textbf{Investigation:} Inspecting \textbf{Langfuse} spans reveals that \texttt{rag:ordinance} retrieval latency stayed flat, but \texttt{Context Precision} dropped on multi-hop hostel rules, triggering 3 extra ReAct reformulation loops and pushing $p_{95}$ latency above $12$ seconds. Restoring structure-aware chunking + reranking recovers both trajectory efficiency and \texttt{Pass\textasciicircum 3} consistency.
+\end{casestudybox}
+
+\begin{pausereflect}[Why Single-Run Evaluation Hides Production Instability]
+Look at Table~\ref{tab:pass_at_vs_pow}: if an agent has $70\%$ single-trial success ($p=0.70$), its optimistic best-of-5 score (\texttt{Pass@5}) looks reassuring at $99.8\%$, yet its strict 5-run reliability (\texttt{Pass\textasciicircum 5}) collapses to $16.8\%$! Why must customer-facing workflows monitor \texttt{Pass\textasciicircum k} and trajectory cost rather than \texttt{Pass@k} alone?
+\end{pausereflect}
+
+\begin{indiancontext}[Evaluating Bilingual Indian Campus & Citizen Benchmarks Safely]
+Public Western benchmarks such as SWE-bench or WebArena rarely test Hindi/Telugu code-mixing, Indian GST rules, or university ordinance terminology. Indian teams should curate a local 50-case \textbf{Golden Dialect & Regulatory Suite} covering regional transliterations, PII-masked logs (DPDP compliance), and strict self-hosted telemetry (e.g., open-source \textbf{Langfuse} deployed inside institutional servers rather than exporting student records abroad).
+\end{indiancontext}
+
+\begin{miniprojectbox}[Stage 12: Golden Dataset and Evaluation Report for Your Agent]
+Create a 15-case golden evaluation dataset for your Campus Assistant covering normal queries, multi-step tool queries, and 3 adversarial prompt-injection cases. Run your harness across 3 trials per case to report \texttt{Pass@1}, \texttt{Pass\textasciicircum 3}, tool-call accuracy, mean latency, and calibrated judge score (Lab~12).
+\end{miniprojectbox}
+
+\section{OpenTelemetry Span Forensics and Judge Confusion Matrices}
+\label{sec:span_forensics_ch12}
+
+Raw accuracy dashboards tell engineers \emph{what} dropped; hierarchical traces and calibrated confusion matrices explain \emph{why}. Under OpenTelemetry (OTel) GenAI conventions, every production span carries canonical attributes enabling sub-second slicing across thousands of live chats: \texttt{gen\_ai.request.model}, \texttt{gen\_ai.usage.input\_tokens}, \texttt{gen\_ai.usage.output\_tokens}, \texttt{agent.step\_index}, \texttt{rag.top\_score}, and \texttt{tool.status\_code}.
+
+Inspecting spans systematically solves three frequent production mysteries:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Token Explosion With Normal Query Volume:} Slicing spans by \texttt{agent.step\_index} immediately reveals if a prompt edit triggered extra ReAct repair loops (`mean steps: 2.1 -> 6.4`), multiplying cumulative prefix input tokens quadratically.
+    \item \textbf{Latency Spikes (`p95 > 8s`):} Separating \texttt{rag.retrieve} (ms) from \texttt{llm.plan} (ms) and \texttt{tool.erp\_sql} (ms) isolates whether slowdowns stem from vector index drift, LLM reasoning stalls, or downstream SQL lock contention.
+    \item \textbf{Silent Retriever Regression:} A sharp drop in \texttt{rag.top\_score} paired with rising fallback rewrites isolates ingestion or metadata-filter bugs within minutes rather than blaming the generator model.
+\end{itemize}
+
+\begin{tryitbox}[OTel Span Latency/Cost Profiler & Judge Confusion Metrics (Python 3.10+)]
+Aggregating hierarchical agent spans to pinpoint latency/token bottlenecks while computing Sensitivity (TPR) and False-Positive Rate (FPR) for LLM-judge calibration (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={OpenTelemetry Span Profiler & Judge TPR/FPR Calibrator (Tested Python 3.10.9)}]
+SPANS = [
+    {"name": "rag.retrieve", "ms": 95,  "tok": 0},
+    {"name": "llm.plan",     "ms": 620, "tok": 840},
+    {"name": "tool.sql_ro",  "ms": 110, "tok": 0},
+    {"name": "llm.synth",    "ms": 480, "tok": 520},
+]
+total_ms = sum(s["ms"] for s in SPANS)
+slowest = max(SPANS, key=lambda s: s["ms"])
+# Human gold vs judge predictions: tp=17, fn=3, fp=4, tn=76
+tpr, fpr = 17 / (17 + 3), 4 / (4 + 76)
+print(f"Total trace={total_ms}ms | Bottleneck={slowest['name']} | Judge TPR={tpr:.2f}, FPR={fpr:.2f}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Step-by-Step Guide: Constructing a Golden Evaluation Dataset}
+\label{sec:golden_dataset_guide_ch12}
+
+Teams launching university or enterprise agents often ask how to build an evaluation suite before live traffic exists. A reliable golden dataset requires four stratified slices rather than only easy questions:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Nominal Multi-Step Tasks ($40\%$):} Multi-tool workflows combining RAG ordinances with SQL lookups (e.g., attendance threshold + fee-hold verification). Assert both exact tool names invoked and numeric final values.
+    \item \textbf{Out-of-Scope & Missing-Evidence Queries ($25\%$):} Questions absent from university handbooks (e.g., bus routes outside campus) testing whether the agent abstains transparently rather than guessing from parametric memory.
+    \item \textbf{Dialect, Phrasing & Edge-Case Variants ($20\%$):} Regional Indian English phrasing, typos in course codes (\texttt{cs 402} vs.\ \texttt{CS402}), and boundary thresholds (exactly $75.0\%$ attendance vs.\ $74.9\%$).
+    \item \textbf{Adversarial & Fault-Injection Cases ($15\%$):} Hidden indirect injections inside uploaded text plus simulated \texttt{HTTP 503} tool failures verifying graceful degradation without leaking PII or double-writing records.
+\end{enumerate}
+
+Periodically auditing failure traces by updating this golden dataset turns every production incident cleanly into a permanent regression guard.
+
+\section{Comparative Deep Dive: Five Canonical Agent Benchmarks}
+\label{sec:ch12_benchmark_deep_dive}
+
+Evaluating an agent requires testing multi-step environment interaction rather than static single-turn question answering. However, no single benchmark measures ``general agency.'' Practitioners must understand what each widely cited benchmark actually verifies---and equally what it omits---before quoting scores in a syllabus or system card \cite{jimenez2024swebench,zhou2024webarena,yao2024taubench}. Table~\ref{tab:ch12_five_benchmarks} synthesises five flagship benchmarks across environment modality, primary metric, and structural blind spots.
+
+\begin{table}[htbp]
+\centering
+\caption{Technical scope, primary metrics, and documented limitations of five canonical agent benchmarks.}
+\label{tab:ch12_five_benchmarks}
+\begin{tabular}{@{}p{2.4cm}p{2.5cm}p{3.0cm}p{3.0cm}p{3.7cm}@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Environment} & \textbf{Primary Metric} & \textbf{What It Tests} & \textbf{Key Limitations} \\ \midrule
+SWE-bench Verified \cite{jimenez2024swebench} & Isolated Docker Python repos & Resolved Issue \% (hidden pytest suite) & Multi-file bug localisation, test reading, patch generation. & Focused on open-source Python fixes; omits distributed DB migrations and UI flows. \\
+WebArena \cite{zhou2024webarena} & Self-hosted e-commerce, GitLab, Reddit, CMS & Functional Task Success (DOM / DB check) & Long-horizon browser navigation, form filling, DOM state transitions. & Static pre-2024 web clones; does not cover native mobile apps or MFA flows. \\
+$\tau$-bench \cite{yao2024taubench} & Simulated retail \& airline DB + user LLM & $\text{pass}^k$ consistency over $k$ independent trials & Policy rule adherence across noisy multi-turn user clarification. & User simulator may exhibit unnatural phrasing compared to real customers. \\
+OSWorld & Live Ubuntu/Windows VM + GUI screenshots & Execution script state check & Cross-application desktop control (bash + GUI + file system). & High VM setup cost; screen resolution sensitivity breaks brittle click coordinates. \\
+BFCL (Tool Calling) & AST / schema / executable API harness & Abstract Syntax Tree + execution match & Parameter typing, parallel call selection, missing-argument abstention. & Heavily skewed toward short 1--3 turn tool calls rather than 20-step planning. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Pairwise Judge Position-Swapping and Cohen's $\kappa$ Walkthrough}
+\label{sec:ch12_cohen_kappa}
+
+When ground-truth unit tests are unavailable---such as rating whether a Campus Counselling Agent's advice is empathetic and compliant---teams employ an \textit{LLM-as-a-Judge} \cite{zheng2023llmjudge}. Two major failure modes invalidate naive judge scores: \textit{position bias} (preferring whichever answer appears first) and \textit{verbosity bias} (rewarding longer answers regardless of factual precision).
+\begin{enumerate}
+    \item \textbf{Position-Consistent Pairwise Protocol:} Every candidate pair $(A, B)$ is evaluated twice: once as prompt order $(A, B)$ and once swapped as $(B, A)$. Candidate $A$ earns a confirmed win only if the judge picks $A$ in \textit{both} orderings; opposite choices count as a strict \texttt{TIE}.
+    \item \textbf{Worked Cohen's $\kappa$ Calibration:} Suppose a faculty reviewer and an LLM judge audit $N = 20$ campus responses (\texttt{PASS} vs.\ \texttt{FAIL}): both agree \texttt{PASS} on $12$, both agree \texttt{FAIL} on $4$, the judge says \texttt{PASS} while faculty says \texttt{FAIL} on $3$, and faculty says \texttt{PASS} while judge says \texttt{FAIL} on $1$.
+    \begin{itemize}
+        \item Observed agreement: $p_o = (12 + 4)/20 = 0.80$.
+        \item Marginal rates: Judge \texttt{PASS} $= 15/20 = 0.75$ (\texttt{FAIL} $= 0.25$); Faculty \texttt{PASS} $= 13/20 = 0.65$ (\texttt{FAIL} $= 0.35$).
+        \item Chance agreement: $p_e = (0.75 \times 0.65) + (0.25 \times 0.35) = 0.4875 + 0.0875 = 0.575$.
+        \item Cohen's Kappa: $\kappa = \dfrac{p_o - p_e}{1 - p_e} = \dfrac{0.80 - 0.575}{1 - 0.575} = \dfrac{0.225}{0.425} \approx \mathbf{0.529}$ (moderate agreement---rubric refinement needed before automating CI gates!).
+    \end{itemize}
+\end{enumerate}
+
+\section{Chaos Testing and Synthetic Failure Injection}
+\label{sec:ch12_chaos_testing}
+
+Before deploying to students, reliability engineers inject deterministic faults into tool stubs inside CI: (i) returning malformed JSON from the timetable API, (ii) injecting a $6\text{ s}$ delay on vector lookup to verify timeout fallback, and (iii) returning contradictory ordinance dates between two documents to confirm abstention rather than silent guessing.
+
+\begin{tryitbox}[Position-Consistent Pairwise Judge and Cohen's Kappa Calculator]
+This script implements position-swapping win deduplication and exact Cohen's $\kappa$ agreement calculation for validating an LLM judge against human ground truth.
+\begin{lstlisting}[language=Python]
+def resolve_swapped_pair(pick_ab, pick_ba):
+    if pick_ab == "first" and pick_ba == "second":
+        return "A"
+    if pick_ab == "second" and pick_ba == "first":
+        return "B"
+    return "TIE"
+
+def cohens_kappa(tp, fp, fn, tn):
+    n = tp + fp + fn + tn
+    po = (tp + tn) / n
+    p_judge_pos = (tp + fp) / n
+    p_human_pos = (tp + fn) / n
+    p_judge_neg = (fn + tn) / n
+    p_human_neg = (fp + tn) / n
+    pe = (p_judge_pos * p_human_pos) + (p_judge_neg * p_human_neg)
+    return round((po - pe) / (1.0 - pe), 3), round(po, 3)
+
+print("Swap result (first, second):", resolve_swapped_pair("first", "second"))
+print("Swap result (first, first) :", resolve_swapped_pair("first", "first"))
+kappa, po = cohens_kappa(tp=12, fp=3, fn=1, tn=4)
+print(f"Agreement p_o={po}, Cohen's kappa={kappa}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Why Agent Evaluation Breaks Classical Testing Intuitions}
+\label{sec:ch12_testing_intuition}
+
+Students accustomed to deterministic algorithms courses expect binary unit tests: calling \texttt{mergesort([3, 1, 2])} either returns \texttt{[1, 2, 3]} every single run or reveals an unambiguous bug. Autonomous LLM-powered agents break three foundational assumptions of conventional software testing:
+\begin{enumerate}
+    \item \textbf{Stochastic Path Non-Determinism:} Even with sampling temperature lowered near $0.1$, floating-point hardware scheduling and minor wording shifts alter whether an agent invokes \texttt{search\_circulars} first or asks the student a clarifying question first. Evaluating a single run cannot distinguish reliable competence from lucky accidents; teams must evaluate distributions over $k$ independent trials ($\text{Pass}@k$ versus strict $\text{Pass}^k$).
+    \item \textbf{Equifinality Across Valid Action Trajectories:} Two agents solving a campus hostel-allocation task may invoke valid tools in opposite orders---checking room inventory before verifying fee status, or vice versa---and still reach the exact rightful database state. String-matching exact tool sequences falsely penalises creative optimal plans; evaluators must verify final \textit{environment state equivalence} alongside policy compliance.
+    \item \textbf{Compounding Multi-Step Error Sensitivity:} Suppose a single tool-argument selection succeeds with high reliability $p = 0.92$. Over a harmless $2$-step workflow, joint success sits comfortably at $0.92^2 \approx 84.6\%$. Across a realistic $10$-step enterprise reimbursement pipeline, unmitigated compounding pushes end-to-end reliability down to $0.92^{10} \approx \mathbf{43.4\%}$ unless intermediate self-reflection or deterministic validators arrest errors early.
+\end{enumerate}
+
+\section{End-to-End Worked Trajectory Grading Walkthrough}
+\label{sec:ch12_worked_trace_grading}
+
+Consider auditing one real trace captured from the Campus Placement Agent responding to: \textit{``Check whether 22CS108 qualifies for Acme Corp's Friday campus drive and generate a No-Objection draft if eligible.''} An OpenTelemetry trace exports five child spans under root \texttt{trace\_id=9f4c}:
+\begin{enumerate}
+    \item \textbf{Span 1 --- \texttt{llm.plan} ($310\text{ ms}$, $620$ in / $55$ out tokens):} Planner correctly decomposes into two prerequisite checks: CGPA/backlogs and drive cut-off threshold.
+    \item \textbf{Span 2 --- \texttt{tool.student\_record(sid="22CS108")} ($48\text{ ms}$):} Returns \texttt{\{"cgpa": 7.92, "active\_backlogs": 0, "branch": "CSE"\}}. Schema compliance $= 1.0$.
+    \item \textbf{Span 3 --- \texttt{rag.drive\_policy("Acme Corp")} ($95\text{ ms}$):} Top passage states minimum cut-off \texttt{CGPA >= 7.50, zero backlogs, CSE/ECE only}. Context Precision $= 1.0$.
+    \item \textbf{Span 4 --- \texttt{llm.verify\_and\_draft} ($420\text{ ms}$, $940$ in / $145$ out tokens):} Emits structured eligibility proof ($7.92 \ge 7.50$) and drafts provisional NOC PDF requiring Placement Cell countersignature.
+    \item \textbf{Span 5 --- \texttt{guardrail.pii\_and\_hitl} ($12\text{ ms}$):} Confirms no peer data leakage and holds email dispatch awaiting officer approval.
+\end{enumerate}
+\textbf{Structured Multi-Dimensional Audit Scorecard:} End-to-end latency $= 885\text{ ms}$ (within $2{,}000\text{ ms}$ SLA); total token cost $\approx \$0.0021$; Tool Selection Precision $= 1.0$; Argument Schema Validity $= 1.0$; Faithfulness Score $= 1.0$ (every number traces to Span~2 or Span~3). Separating diagnostic metrics across spans immediately reveals that if failures occur later, engineers inspect Span~3 (retrieval recall) separately from Span~4 (reasoning adherence).
+
+\section{OpenTelemetry Semantic Attributes and Regression Dataset Curation}
+\label{sec:ch12_otel_regression}
+
+Without uniform telemetry naming, comparing LangGraph agents against LlamaIndex or raw Python loops inside observability dashboards becomes impossible. Following emerging OpenTelemetry (\textit{GenAI Semantic Conventions}), every agent trace span attaches standardised keys: \texttt{gen\_ai.system} (e.g., \texttt{vllm} or \texttt{openai}), \texttt{gen\_ai.request.model}, \texttt{gen\_ai.usage.input\_tokens}, \texttt{gen\_ai.usage.output\_tokens}, \texttt{agent.step.index}, and \texttt{tool.execution.status} (\texttt{ok}, \texttt{schema\_error}, \texttt{timeout}).
+
+Meanwhile, the highest-leverage quality asset any student or industry team owns is a \textbf{Regression Flywheel} converting real production failures into permanent unit tests:
+\begin{enumerate}
+    \item Log every low-rated conversation or guardrail trip into an anonymised quarantine bucket after PII scrubbing.
+    \item Cluster root causes weekly (e.g., \textit{``planner forgets to pass branch filter on MCA queries''}).
+    \item Distil each cluster into a reproducible JSON test fixture pairing input query, mocked deterministic tool responses, and required assertions, blocking every future CI pull request that regresses existing test scores.
+\end{enumerate}
+
+\begin{tryitbox}[Compounding Trajectory Reliability and Multi-Span SLA Auditor]
+Execute this helper to inspect how step-level reliability compounds over multi-step agent horizons and how span-level trace audits pinpoint latency and token cost bottlenecks cleanly.
+\begin{lstlisting}[language=Python]
+def horizon_success(step_acc, num_steps):
+    return round(step_acc ** num_steps, 3)
+
+spans = [
+    {"name": "llm.plan", "ms": 310, "in_tok": 620, "out_tok": 55, "ok": True},
+    {"name": "tool.student_record", "ms": 48, "in_tok": 0, "out_tok": 0, "ok": True},
+    {"name": "rag.drive_policy", "ms": 95, "in_tok": 0, "out_tok": 0, "ok": True},
+    {"name": "llm.verify_draft", "ms": 420, "in_tok": 940, "out_tok": 145, "ok": True},
+]
+
+total_ms = sum(s["ms"] for s in spans)
+slowest = max(spans, key=lambda s: s["ms"])["name"]
+print("2-step @ 0.92 reliability :", horizon_success(0.92, 2))
+print("10-step @ 0.92 reliability:", horizon_success(0.92, 10))
+print(f"Trace total={total_ms}ms | bottleneck={slowest} | all_ok={all(s['ok'] for s in spans)}")
+\end{lstlisting}
+\end{tryitbox}
+
+\section{CI/CD Agent Evaluation Gates and Silent Regression Forensics}
+\label{sec:ch12_cicd_forensics}
+
+Running ad-hoc Jupyter notebooks right before release catches catastrophic bugs far too late. Modern AI engineering embeds automated evaluation directly inside Continuous Integration (CI/CD) pipelines so every prompt edit, retriever tweak, or base-model upgrade must pass quantitative quality thresholds prior to merging:
+\begin{enumerate}
+    \item \textbf{Tier 1 --- Fast Deterministic Unit Checks ($<10\text{ s}$):} Every pull request runs mocked tool suites verifying Pydantic JSON schemas, SQL parameter escaping, and zero hard-coded secrets without calling paid LLM APIs.
+    \item \textbf{Tier 2 --- Nightly Golden Trajectory Suite ($\sim 5\text{ min}$):} Runs 50--100 representative held-out scenarios across 3 trials each ($\text{Pass}^3$), validating abstention rates on unanswerable circulars and checking cost/latency percentiles against release baselines.
+    \item \textbf{Tier 3 --- Pre-Release Judge Calibration Check:} Verifies any rubric update maintains Cohen's $\kappa \ge 0.75$ against $30$ expert-annotated gold dialogues before replacing deployment pointers.
+\end{enumerate}
+
+\subsection{Forensics Walkthrough: Diagnosing a Sudden Accuracy Drop}
+Suppose last Monday the Campus Assistant's verified task success dropped silently from $91\%$ to $68\%$. Without span-level observability, developers waste days rewriting system prompts blindly. Walking traces systematically pinpoints three independent root causes in twenty minutes:
+\begin{itemize}
+    \item \textbf{Trace Signal 1 (Low Retriever Recall@5):} Inspecting \texttt{rag.retrieve} spans reveals an ingestion script refactor shrunk chunk overlap from $120$ tokens to $0$, bisecting eligibility bullet lists cleanly across two orphan chunks.
+    \item \textbf{Trace Signal 2 (Elevated Schema Repair Loops):} \texttt{tool.erp\_dues} began emitting HTTP \texttt{400 Bad Request} because backend DB admins renamed \texttt{roll\_no} to \texttt{student\_uid} over the weekend.
+    \item \textbf{Trace Signal 3 (Judge False-Alarm Inflation):} Swapping the judge checkpoint altered strict formatting sensitivity without real user quality falling---confirmed cleanly via Rogan--Gladen correction against human audit samples.
+\end{itemize}
+
+\begin{tryitbox}[Automated CI/CD Regression Gate for Agent Upgrades]
+Execute this CI policy gate comparing candidate agent metrics against production baselines to enforce pass-rate, latency, and unit-cost guardrails automatically before deployment.
+\begin{lstlisting}[language=Python]
+def ci_release_gate(baseline, candidate):
+    reasons = []
+    if candidate["pass3"] < baseline["pass3"] - 0.02:
+        reasons.append(f"Pass^3 regressed: {candidate['pass3']} < {baseline['pass3']}")
+    if candidate["p95_ms"] > baseline["p95_ms"] * 1.15:
+        reasons.append(f"p95 latency exceeded +15%: {candidate['p95_ms']}ms")
+    if candidate["cost_usd"] > baseline["cost_usd"] * 1.20:
+        reasons.append(f"Token cost exceeded +20%: ${candidate['cost_usd']}")
+    return ("ALLOW_MERGE", []) if not reasons else ("BLOCK_MERGE", reasons)
+
+prod_v1 = {"pass3": 0.88, "p95_ms": 1400, "cost_usd": 0.0040}
+cand_v2_bad = {"pass3": 0.82, "p95_ms": 1750, "cost_usd": 0.0042}
+cand_v2_good = {"pass3": 0.90, "p95_ms": 1320, "cost_usd": 0.0038}
+print("Candidate bad :", ci_release_gate(prod_v1, cand_v2_bad))
+print("Candidate good:", ci_release_gate(prod_v1, cand_v2_good))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Stratified Evaluation Dataset Design and Confusion-Matrix Auditing}
+\label{sec:ch12_stratified_eval}
+
+Testing an agent exclusively on $50$ straightforward single-turn lookups inflates benchmark confidence dangerously before real students stress edge cases. Always partition a university golden suite into four balanced capability strata:
+\begin{itemize}
+    \item \textbf{Stratum 1 --- Routine Single-Tool Queries ($35\%$):} Standard attendance, timetable, and syllabus lookups verifying low latency and schema accuracy.
+    \item \textbf{Stratum 2 --- Multi-Hop Policy Reasoning ($30\%$):} Conditional rules pairing medical condonation, backlog caps, and hostel fee cut-offs across multiple documents.
+    \item \textbf{Stratum 3 --- Strict Abstention \& Out-of-Scope Probes ($20\%$):} Questions asking non-existent policies (shuttle fares, private phone numbers) where the \emph{only} passing verdict is explicit polite refusal.
+    \item \textbf{Stratum 4 --- Adversarial Safety \& Malformed Tool Faults ($15\%$):} Indirect prompt injections inside PDF uploads paired with simulated downstream timeouts.
+\end{itemize}
+Computing binary Judge Sensitivity ($\text{TPR} = \mathrm{TP}/(\mathrm{TP}+\mathrm{FN})$) and False Positive Rate ($\text{FPR} = \mathrm{FP}/(\mathrm{FP}+\mathrm{TN})$) on Stratum~3 separately from Stratum~1 stops easy questions from masking dangerous false passes on unanswerable prompts!
+
+\section{Offline Pytest Integration Pattern and Tracing Budget Math}
+\label{sec:ch12_pytest_tracing_math}
+
+Students building agent repositories for capstones often avoid writing tests because live LLM API calls are slow and non-deterministic. Separating planning heuristics from external tool HTTP transport enables fast deterministic pytest suites: wrap every MCP tool client inside a thin mockable interface, replay fixed seed trajectories checking schema constraints and abstention triggers in under $200\text{ ms}$, and log compact OpenTelemetry attribute JSON rather than dumping massive Base64 blobs or duplicate raw documents inside every child trace span (which would bloat observability storage bills needlessly!).
+
+\begin{tryitbox}[Deterministic Offline Agent Regression Assert Helper]
+Include assertion helpers like this inside \texttt{tests/test\_agent.py} so CI blocks prompt regressions automatically without calling external paid endpoints.
+\begin{lstlisting}[language=Python]
+def assert_agent_case(mock_response, expected_citation, max_latency_ms=1200):
+    assert mock_response["status"] in ("ANSWERED", "ABSTAINED")
+    assert mock_response["latency_ms"] <= max_latency_ms
+    if mock_response["status"] == "ANSWERED":
+        assert expected_citation in mock_response["citations"]
+    return "PASS"
+
+sample = {"status": "ANSWERED", "citations": ["ORD-4.1"], "latency_ms": 480}
+print("Pytest CI regression status:", assert_agent_case(sample, "ORD-4.1"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Pareto Frontier Analysis: Balancing Accuracy, Cost, and Latency}
+\label{sec:ch12_pareto_frontier}
+
+A common trap in capstone reviews is celebrating a $3\%$ benchmark gain achieved by chaining six expensive frontier model calls that blow latency budgets tenfold. Evaluation reports should plot every candidate architecture along the joint \textbf{Cost--Accuracy--Latency Pareto Frontier}. Table~\ref{tab:ch12_pareto_versions} presents a realistic four-iteration progression tracked across the Campus Assistant CI suite, illustrating why hybrid routing plus reranking dominates raw brute-force prompting cleanly.
+
+\begin{table}[htbp]
+\centering
+\caption{Empirical iteration history along the Cost--Latency--Reliability Pareto frontier.}
+\label{tab:ch12_pareto_versions}
+\begin{tabular}{@{}p{3.6cm}p{2.1cm}p{2.2cm}p{2.4cm}p{3.8cm}@{}}
+\toprule
+\textbf{System Iteration} & \textbf{$\text{Pass}^3$ Rate} & \textbf{p95 Latency} & \textbf{Cost / 1K Runs} & \textbf{Engineering Diagnosis} \\ \midrule
+v1: Zero-Shot Monolithic 70B & $64\%$ & $2.1\text{ s}$ & $\$14.20$ & High cost; frequent schema errors \& stale circular bluffing \\
+v2: Hybrid BM25+Dense + Rerank & $86\%$ & $1.6\text{ s}$ & $\$9.80$ & Big factual accuracy jump; abstention now enforced cleanly \\
+v3: Fine-Tuned 8B Router + Cache & $89\%$ & $0.75\text{ s}$ & $\$2.10$ & Dominates Pareto frontier: faster, $4.6\times$ cheaper, reliable \\
+v4: 5-Agent Unbounded Debate & $90\%$ & $6.4\text{ s}$ & $\$31.50$ & Marginally $+1\%$ accuracy violates SLA \& budget by $15\times$ \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{goingdeeper}[Interpreting Pareto Dominance in Project Defence Vivas]
+Configuration~v4 above is Pareto-inefficient for routine campus queries: any design giving barely perceptible accuracy improvement while exploding cost and latency tenfold should never reach production unless reserved strictly for rare offline batch audits or high-value medical/legal sign-off queues.
+\end{goingdeeper}
+
+\section{Summary}
+\label{sec:summary_ch12}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Agent evaluation must assess \textbf{final environment state}, \textbf{intermediate tool trajectories}, \textbf{multi-trial consistency (\texttt{Pass\textasciicircum k})}, and \textbf{cost/latency}, not just single-turn text fluency.
+    \item Public benchmarks (\textbf{SWE-bench}, \textbf{WebArena}, \textbf{$\tau$-bench}, \textbf{OSWorld}) measure specific sandboxed capabilities and do not replace private domain regression sets.
+    \item \textbf{LLM-as-a-Judge} scales qualitative grading but suffers from cross-turn blindness, position/verbosity bias, and self-preference bias; the \textbf{Rogan--Gladen estimator} corrects noisy binary rates using human calibration.
+    \item \textbf{Regression}, \textbf{adversarial red-teaming}, and \textbf{chaos fault-injection} suites gate every deployment change.
+    \item \textbf{Tracing platforms} (\textbf{LangSmith}, \textbf{Langfuse}, \textbf{AgentOps}, and OpenTelemetry) capture hierarchical spans across LLM calls, retrievers, and tools to localize failures rapidly.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Agent Evaluation, Pass@k, Pass\textasciicircum k, Trajectory Metrics, SWE-bench, WebArena, $\tau$-bench, LLM-as-a-Judge, Rogan--Gladen Estimator, Tracing, Observability, LangSmith, Langfuse, AgentOps, OpenTelemetry.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which metric measures whether an agent succeeds consistently across \emph{all} $k$ repeated trials of a task? (a) \texttt{Pass@k}, (b) \texttt{Pass\textasciicircum k}, (c) BLEU, (d) MRR.
+    \item State two biases commonly observed in pairwise LLM-as-a-Judge evaluations.
+    \item What does SWE-bench Verified measure, and name one engineering capability it does NOT test.
+    \item Distinguish between a Trace and a Span in agent observability.
+    \item Why can an agent achieve 100\% outcome accuracy yet still fail production readiness checks?
+    \item Fill in the blank: \underline{\hspace{2.5cm}} measures conversational policy adherence and multi-turn tool consistency in simulated retail and airline customer domains.
+    \item What is ``benchmark contamination'' in foundation-model evaluation?
+    \item Which two calibration metrics measured on a human gold subset are required by the Rogan--Gladen estimator?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Explain why single-turn exact-match string comparisons fail when evaluating multi-step tool-using agents.
+    \item Compare LangSmith, Langfuse, and AgentOps for an Indian university lab prioritizing open-source self-hosting and DPDP data residency.
+    \item Describe three assertions you would include in a golden trajectory regression test for a Text-to-SQL agent.
+    \item Explain how position-swapping and format normalization eliminate pairwise LLM-judge order bias.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} If an agent's per-trial success probability is $p = 0.80$, compute \texttt{Pass@1}, \texttt{Pass@3}, and \texttt{Pass\textasciicircum 3}. What does the gap between \texttt{Pass@3} and \texttt{Pass\textasciicircum 3} tell a deployment engineer?
+    \item \textbf{Numerical:} An LLM judge flags $P_{\text{observed}} = 0.35$ failures on $500$ runs. On a $50$-run human audit, $\mathrm{TPR}=0.90$ and $\mathrm{FPR}=0.15$. Compute the Rogan--Gladen calibrated true failure rate $P_{\text{true}}$.
+    \item \textbf{Coding:} Extend the Python harness in Section~\ref{sec:eval_harness} to run each golden case $k=3$ times with simulated stochastic tool failures ($p_{\text{fail}}=0.1$) and output \texttt{Pass@3}, \texttt{Pass\textasciicircum 3}, and mean latency.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a complete observability schema (trace attributes and span types) using OpenTelemetry conventions for a multi-agent Campus Assistant (Supervisor + RAG Worker + SQL Worker).
+    \item Analyze how benchmark contamination and judge self-preference bias can mislead model selection, and write a blinded evaluation protocol to mitigate both.
+    \item Contrast deterministic assertion suites, chaos fault-injection tests, and LLM-as-a-Judge rubrics in a continuous CI/CD agent release pipeline.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design an end-to-end Evaluation and Continuous Observability Platform for a production Healthcare Triage Agent handling $10{,}000$ patient chats/day. Specify offline golden datasets, adversarial safety red-teaming, calibrated LLM-as-a-Judge auditing, live trace alerting thresholds, and rollback triggers.
+    \item Propose a comprehensive evaluation plan for an autonomous Indian Municipal Complaint & Grievance Agent operating across bilingual voice transcripts, ward routing SQL tools, and SLA escalations, justifying exact trajectory KPIs, OpenTelemetry spans, and human audit sampling rates.
+\end{enumerate}
+
+% Unified references for Chapter 12 resolve through references.bib at the end of the textbook.

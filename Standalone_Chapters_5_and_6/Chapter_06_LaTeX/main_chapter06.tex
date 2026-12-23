@@ -1,0 +1,32 @@
+% =============================================================================
+% Standalone LaTeX Wrapper for Chapter 6: Memory, Knowledge and Retrieval-Augmented Generation
+% Textbook: Agentic AI: Foundations, Architectures, and Applications
+% Compile sequence: pdflatex -> bibtex -> pdflatex -> pdflatex
+% =============================================================================
+\documentclass{agenticbook}
+\input{preamble}
+
+\begin{document}
+
+\frontmatter
+\thispagestyle{empty}
+\begin{center}
+    \vspace*{1.5cm}
+    {\LARGE\bfseries Agentic AI: Foundations, Architectures, and Applications}\\[0.4cm]
+    {\large Standalone Chapter Extract --- Chapter 6: Memory, Knowledge and Retrieval-Augmented Generation}\\[0.8cm]
+    {\normalsize\bfseries Dr.\,G.\,JayaSuma$^{1*}$, Kundum Pravallika$^{1}$, Mankala Likhith Kumar$^{1}$}\\[0.25cm]
+    {\small $^{1}$\textit{Jawaharlal Nehru Technological University}, Visakhapatnam, Andhra Pradesh, India}
+\end{center}
+\tableofcontents
+\clearpage
+
+\mainmatter
+\setcounter{chapter}{5}
+\input{chapter06}
+
+\backmatter
+\bibliographystyle{ieeetr}
+\bibliography{references}
+\printindex
+
+\end{document}

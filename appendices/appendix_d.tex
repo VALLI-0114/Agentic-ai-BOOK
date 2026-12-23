@@ -1,0 +1,84 @@
+% =============================================================================
+% appendices/appendix_d.tex -- Appendix D: AI Tools, Resources & NPTEL/SWAYAM Mapping
+% =============================================================================
+\chapter{AI Tools, Open Datasets and NPTEL/SWAYAM Mapping}
+\label{app:tools_nptel}
+
+\section{Open Tools, Models and Benchmarks}
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Local Inference:} Ollama (\url{https://ollama.com}), vLLM, llama.cpp, Hugging Face Transformers (\url{https://huggingface.co}).
+    \item \textbf{Vector Stores:} Chroma, FAISS, Qdrant, PostgreSQL with \texttt{pgvector} / \texttt{pgvectorscale}.
+    \item \textbf{Protocols \& Observability:} Model Context Protocol (\url{https://modelcontextprotocol.io}), Agent2Agent (\url{https://a2aprotocol.ai}), Langfuse (\url{https://langfuse.com}), OpenTelemetry GenAI SIG.
+    \item \textbf{Indian Public AI Initiatives:} Bhashini (\url{https://bhashini.gov.in}), AI4Bharat (\url{https://ai4bharat.iitm.ac.in}), IndiaAI (\url{https://indiaai.gov.in}).
+\end{itemize}
+
+\section{NPTEL / SWAYAM Companion Course Mapping}
+Students and faculty can pair book units with foundational NPTEL / SWAYAM MOOCs from IITs and IIITs:
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Suggested NPTEL / SWAYAM Courses Mapped to Textbook Units}
+\label{tab:nptel_mapping}
+\begin{tabularx}{\textwidth}{p{2.3cm}Xp{3.2cm}}
+\toprule
+\textbf{Book Part} & \textbf{NPTEL / SWAYAM Topic Alignment} & \textbf{Primary Textbook Chapters} \\
+\midrule
+Part~I & Artificial Intelligence: Search Methods for Problem Solving; Knowledge Representation & Ch.~1, Ch.~2, Ch.~3 \\
+Part~II & Deep Learning; Natural Language Processing; Large Language Models & Ch.~4, Ch.~5, Ch.~6, Ch.~7 \\
+Part~III & Reinforcement Learning; Multi-Agent Systems & Ch.~8, Ch.~9, Ch.~10 \\
+Part~IV & Software Engineering; Secure Systems \& Cloud Computing & Ch.~11, Ch.~12, Ch.~13 \\
+Part~V & Ethics in Engineering; AI Governance \& Applications & Ch.~14, Ch.~15 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Curated Open Datasets and Evaluation Benchmarks}
+Students and capstone teams should avoid testing agents on toy single strings alone. Table~\ref{tab:app_d_datasets} lists open-access datasets and benchmarks suitable for university labs and evaluation suites, including the four offline sample datasets bundled in \texttt{supplementary\_material/datasets/}.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Curated Datasets and Evaluation Suites for Agentic AI Labs and Capstones}
+\label{tab:app_d_datasets}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{2.3cm}Xp{3.2cm}}
+\toprule
+\textbf{Dataset / Suite} & \textbf{Scope} & \textbf{Primary Educational Use} & \textbf{Access / Location} \\
+\midrule
+\textbf{Course Sample Pack} & RAG, Prompts, Security, Eval & Offline testing for Labs 2, 5, 6, 9, 11, 12 without internet & \texttt{supplementary\_material/datasets/} \\
+\textbf{GAIA Benchmark} & Tool-use QA & General assistant multi-step web & file lookup & Hugging Face Datasets \\
+\textbf{SWE-bench Verified} & Repo Coding & Verified GitHub bug-fixing trajectory eval & \texttt{swebench.com} \\
+\textbf{WebArena / $\tau$-bench} & Browser & Policy & Multi-turn browser actions and rule adherence & Open academic benchmarks \\
+\textbf{AI4Bharat Sangraha / Bhashini} & Indian Languages & Indic multilingual tokenization & bilingual RAG & \texttt{ai4bharat.iitm.ac.in} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Semester-Wide AICTE / University Unit Cross-Walk}
+For faculty adopting this textbook under a 45-hour, 5-unit Indian B.Tech/M.Tech curriculum: Unit~I maps to Chapters~1--3 (9~hours + Labs~3--4), Unit~II maps to Chapters~4--7 (11~hours + Labs~1, 2, 5, 6), Unit~III maps to Chapters~8--10 (9~hours + Labs~7--10), Unit~IV maps to Chapters~11--13 (9~hours + Labs~11--12), and Unit~V maps to Chapters~14--15 plus Capstone Presentations (7~hours + Week~15 Viva).
+
+\section{Curated Benchmarks, Open Datasets, and Indian Language Corpora}
+To ground laboratory experiments and capstone evaluations in reproducible public benchmarks, Table~\ref{tab:app_d_datasets} catalogues widely adopted datasets covering reasoning, tool execution, retrieval faithfulness, web agency, and Indian vernacular inclusion.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Curated Benchmarks and Open Datasets for Agent Evaluation and Capstones}
+\label{tab:app_d_curated_benchmarks}
+\begin{tabularx}{\textwidth}{p{2.9cm}p{2.6cm}p{3.0cm}X}
+\toprule
+\textbf{Benchmark / Dataset} & \textbf{Capability Tested} & \textbf{Textbook Chapter} & \textbf{Classroom / Capstone Adaptation Note} \\
+\midrule
+GSM8K \& MATH & Multi-step CoT / RLVR math reasoning & Chapters~5, 10; Lab~2 & Ideal zero-cost benchmark for testing Self-Consistency vs.\ zero-shot tokens. \\
+HotpotQA \& MuSiQue & Multi-hop RAG bridge retrieval & Chapter~6; Labs~5, 9 & Use subset slices to verify query decomposition and chunk-recall@5. \\
+BFCL (Berkeley Tool Use) & Function schema + AST param accuracy & Chapter~7; Lab~6 & Tests missing-argument abstention and parallel multi-tool emission. \\
+SWE-bench Verified & Multi-file codebase bug repair & Chapters~12, 13 & Reference benchmark for coding-agent sandboxes and test harness pass rates. \\
+WebArena \& OSWorld & Headless browser \& desktop GUI control & Chapters~7, 12 & Demonstrates accessibility-tree compression vs.\ raw screenshot costs. \\
+$\tau$-bench & Multi-turn policy adherence ($\text{pass}^k$) & Chapters~12, 14 & Blueprint for Customer Support \& Campus Placement rule testing. \\
+AI4Bharat IndicNLP / Sangraha & Indian regional language ASR \& RAG & Chapters~14, 15 & Supports Telugu, Hindi, Tamil, and code-mixed agricultural/municipal capstones. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Faculty Slide Deck, Quiz Bank, and Colab Companion Mapping}
+All supplementary teaching artefacts align one-to-one with the 15-chapter progression: (i)~each chapter includes 20 multiple-choice concept checks, 10 analytical short-answer prompts, and 5 extended design/numerical problems (with sample worked keys in Appendix~F); (ii)~lecture slide outlines split naturally into three 50-minute classroom blocks per chapter (Concept Motivation $\to$ Formal Architecture/Maths $\to$ Live Code Demo); and (iii)~zero-setup Google Colab / local Python scripts cover Labs~1--12 cleanly without requiring paid commercial API keys.

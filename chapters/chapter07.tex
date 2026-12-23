@@ -1,0 +1,707 @@
+% =============================================================================
+% chapter07.tex -- Chapter 7: Tool Use, MCP and Autonomous Workflows
+% =============================================================================
+\chapter{Tool Use, MCP and Autonomous Workflows}
+\label{ch:tool_use_mcp_workflows}
+
+\begin{learningobjectives}[Chapter 7 Learning Objectives (\cotag{CO2})]
+\textbf{Prerequisites:} Chapter~3 (POMDPs), Chapter~5 (structured JSON outputs, ReAct), and Chapter~6 (RAG and vector stores).\\
+\textbf{Why This Chapter Matters:} An LLM confined to text cannot query live ERP databases, run verified Python calculations, navigate web apps, or trigger institutional actions. Standardized tool calling, the Model Context Protocol (MCP), sandboxed execution, and structured workflow patterns turn language models into capable software actuators.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Describe the function-calling lifecycle, JSON schema contracts, and the three primitives of the Model Context Protocol (MCP).
+    \item \bloomtag{L2}{Understand} Contrast semantic tool routing, model-adaptive invocation, and control-theoretic tool mediation, as well as deterministic workflows vs.\ open-ended agent loops.
+    \item \bloomtag{L3}{Apply} Implement typed Python tool registries, Text-to-SQL validation, and MCP-style client--server tool integration.
+    \item \bloomtag{L4}{Analyze} Design secure sandboxing for code execution, browser agents, and workflow automation pipelines.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{API Calling and Function Calling}
+\label{sec:api_calling}
+
+\index{Function Calling}
+\index{API Calling}
+Interfacing an autonomous agent with software systems requires translating natural-language intent into deterministic, schema-conforming machine calls. In modern \textbf{function calling}, developers supply the LLM with a typed JSON Schema describing each tool's name, purpose, and parameters. Rather than executing anything directly, the model emits a structured tool-call payload; the external \textbf{agent harness} validates arguments against the schema, executes the API or Python function, and feeds the serialized observation back into the model's context as a tool message.
+
+\subsection{The Four-Step Function-Calling Wire Protocol}
+In classroom implementations, students frequently assume the LLM itself opens network sockets or queries databases. In reality, tool invocation is strictly mediated by the surrounding application harness across four sequential messages:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Schema Registration:} The host passes JSON Schema contracts (\texttt{name}, \texttt{description}, \texttt{parameters}, \texttt{required}) in the API payload alongside the user message.
+    \item \textbf{Intent-to-Arguments Emission:} Instead of generating prose, the LLM emits a special assistant turn with \texttt{tool\_calls: [\{id, name, arguments\_json\}]}.
+    \item \textbf{Validated Harness Execution:} Deterministic Python parses \texttt{arguments\_json} (rejecting out-of-range or unallowable keys), calls the local/remote API inside a bounded timeout, and captures stdout/JSON results.
+    \item \textbf{Observation Conditioning:} The harness appends a \texttt{role="tool"} message bound to \texttt{tool\_call\_id} back into context so the LLM synthesizes a grounded final answer or schedules the next dependent call.
+\end{enumerate}
+
+\begin{goingdeeper}[The ``Knowing--Doing Gap'' in Tool-Augmented Transformers]
+Mechanistic interpretability probing of transformer hidden layers reveals a subtle failure mode called the \textbf{knowing--doing gap}: internal activations may clearly represent \emph{that} a tool is needed in intermediate layers, yet fail to align with the late-layer output direction required to emit a syntactically valid tool-call token ($v_{\text{necessity}} \cdot v_{\text{execution}} \approx 0$). Constrained decoding, strict Pydantic schema validation, and explicit tool-choice enforcement bridge this gap reliably at runtime.
+\end{goingdeeper}
+
+\section{Tool Selection and Routing}
+\label{sec:tool_selection}
+
+\index{Tool Selection}
+\index{Toolformer}
+\index{Gorilla}
+When an enterprise agent has access to hundreds or thousands of candidate APIs, dumping every JSON schema into the system prompt wastes tokens and degrades selection accuracy. Tool capacity matters mathematically: while facts memorized in model weights scale with parameter count $N$, external tool access expands retrievable facts and executable capabilities indefinitely.
+
+Modern systems scale tool selection using four paradigms (Figure~\ref{fig:tool_selection} and Table~\ref{tab:tool_selection_paradigms}):
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Fine-Tuned Tool Models:} Architectures such as Toolformer \cite{schick2023toolformer} and Gorilla \cite{patil2024gorilla} train models to insert API calls naturally and match complex nested API documentation.
+    \item \textbf{Semantic Tool Routing:} Embeds tool descriptions into a vector index and retrieves only the top-$k$ candidate tool schemas relevant to the user's query before calling the LLM.
+    \item \textbf{Model-Adaptive Invocation:} Triggers external tools selectively when model uncertainty exceeds a threshold $\tau$, avoiding unnecessary latency on trivial queries.
+    \item \textbf{Control-Theoretic / Tool-Mediated Policies:} In safety-critical domains (e.g., Security Operations Centers), the LLM selects only from a closed, verified catalog governed by feedback control and game-theoretic bounds.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig6_1.jpg}
+    \caption{Model-Adaptive Tool Selection: From Static Libraries to Dynamic Routing}
+    \label{fig:tool_selection}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Tool Selection Paradigms}
+\label{tab:tool_selection_paradigms}
+\begin{tabularx}{\textwidth}{p{2.6cm}p{3.1cm}XX}
+\toprule
+\textbf{Paradigm} & \textbf{Selection Rule} & \textbf{Strength} & \textbf{Constraint / Trade-off} \\
+\midrule
+\textbf{Static / Rule-Based} & $a = f(\text{intent})$ & Ultra-low latency, predictable & Brittle on unseen phrasings \\
+\addlinespace
+\textbf{Semantic Routing} & $\argmax_i \cos(Q, T_i)$ & Scales to $1{,}000+$ APIs cleanly & Adds embedding lookup step \\
+\addlinespace
+\textbf{Model-Adaptive} & Invoke if $P(\text{error}\mid\theta)>\tau$ & Cuts redundant tool calls & Needs calibrated uncertainty \\
+\addlinespace
+\textbf{Control-Theoretic} & Bounded policy over closed catalog & Prevents out-of-bounds actions & Restricts open-ended flexibility \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[Semantic Tool Router Over a Campus API Catalog (Python 3.10+)]
+Instead of injecting 50 tool schemas into every prompt, a two-stage router uses keyword/embedding similarity to select only the top-2 relevant tools before invoking the LLM (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Lightweight Tool Catalog Router Using Token Overlap (Tested Python 3.10.9)}]
+CATALOG = {
+    "check_attendance": "fetch student attendance percentage for course eligibility",
+    "hostel_maintenance": "submit or check plumbing electrical room repair ticket",
+    "placement_cutoff": "lookup company CGPA branch criteria internship drive",
+    "bus_timetable": "campus shuttle bus departure routes timings",
+}
+
+def route_tools(query: str, top_k: int = 2) -> list[str]:
+    q_words = set(query.lower().split())
+    scored = [(len(q_words & set(desc.split())), name) for name, desc in CATALOG.items()]
+    return [name for score, name in sorted(scored, reverse=True)[:top_k] if score > 0]
+
+print("Routed tools:", route_tools("Check my CGPA cutoff for placement internship"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Model Context Protocol (MCP)}
+\label{sec:mcp}
+
+\index{Model Context Protocol (MCP)}
+Early tool integrations forced teams to write custom API wrappers for every combination of LLM provider and enterprise tool ($M \times N$ integration complexity). To standardize this layer, Anthropic introduced the \textbf{Model Context Protocol (MCP)} in late 2024 \cite{anthropic2024mcp}, establishing an open JSON-RPC 2.0 client--server standard analogous to USB-C or LSP for AI tools (Table~\ref{tab:tool_integration}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm and 1.3cm,
+    box/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=3pt, minimum width=2.8cm, minimum height=1.1cm, font=\small, align=center},
+    srv/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=3pt, minimum width=2.9cm, minimum height=0.85cm, font=\small, align=center},
+    arr/.style={<->, >=Stealth, thick, color=agenticdark}
+]
+    \node[box] (host) {\textbf{MCP Host}\\(Campus App / IDE)};
+    \node[box, right=1.1cm of host] (client) {\textbf{MCP Client}\\(Protocol Manager)};
+    \node[srv, above right=0.6cm and 1.4cm of client] (s1) {\textbf{MCP Server A}\\(University SQL / ERP)};
+    \node[srv, right=1.4cm of client] (s2) {\textbf{MCP Server B}\\(Calendar \& Email)};
+    \node[srv, below right=0.6cm and 1.4cm of client] (s3) {\textbf{MCP Server C}\\(Ordinance RAG Files)};
+
+    \draw[arr] (host) -- (client);
+    \draw[arr] (client) -- node[above left, font=\scriptsize]{JSON-RPC} (s1.west);
+    \draw[arr] (client) -- (s2.west);
+    \draw[arr] (client) -- node[below left, font=\scriptsize]{stdio/HTTP} (s3.west);
+\end{tikzpicture}
+\caption{Model Context Protocol (MCP) Host--Client--Server Architecture}
+\label{fig:mcp_architecture}
+\end{figure}
+
+As shown in Figure~\ref{fig:mcp_architecture}, an \textbf{MCP Host} (an agent app or IDE) runs \textbf{MCP Clients} that connect over \texttt{stdio} or HTTP/SSE to modular \textbf{MCP Servers}. Each server exposes three standardized primitives:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Tools:} Executable functions with input/output JSON Schemas (e.g., \texttt{book\_advisor\_slot}, \texttt{run\_sql\_readonly}) controlled by the reasoning model.
+    \item \textbf{Resources:} Read-only data streams or documents addressed by URIs (e.g., \texttt{campus://ordinances/2026}) controlled by the host application.
+    \item \textbf{Prompts:} Reusable workflow prompt templates exposed by the server and invoked explicitly by users (e.g., slash commands).
+\end{enumerate}
+
+\subsection{MCP Session Lifecycle and Transport Choices}
+Every MCP connection follows a deterministic three-phase JSON-RPC~2.0 protocol lifecycle:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Phase~1 (Capability Handshake):} The client sends \texttt{initialize} with supported protocol version and client capabilities; the server replies with its declared capabilities (\texttt{tools}, \texttt{resources}, logging), after which the client sends \texttt{notifications/initialized}.
+    \item \textbf{Phase~2 (Discovery & Invocation):} The client discovers endpoints via \texttt{tools/list} and \texttt{resources/list}, then invokes actions via \texttt{tools/call} returning structured text, JSON, or embedded resource references.
+    \item \textbf{Phase~3 (Transports & Auth):} For local laptop or IDE tools, MCP uses \textbf{stdio transport}---spawning the tool server as a sandboxed subprocess exchanging newline-delimited JSON over standard input/output with zero open network ports. For cloud enterprise APIs, MCP uses \textbf{Streamable HTTP} (with optional Server-Sent Events for long-running tool progress streaming) secured via OAuth~2.1 bearer tokens scoped to the calling user.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Legacy Function Calling vs.\ Model Context Protocol (MCP)}
+\label{tab:tool_integration}
+\begin{tabularx}{\textwidth}{p{3.2cm} X p{2.8cm} p{3.0cm}}
+\toprule
+\textbf{Strategy} & \textbf{Architecture} & \textbf{Portability} & \textbf{Maintenance} \\
+\midrule
+\textbf{Legacy Function Calling} & Ad-hoc JSON wrappers per model/app & Low (tightly coupled) & High ($M \times N$ glue code) \\
+\addlinespace
+\textbf{Model Context Protocol} & Standardized JSON-RPC client--server & High (write once, reuse anywhere) & Low (modular servers) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{commonpitfall}[MCP Tool-Description Poisoning and Rug-Pulls]
+Because MCP clients dynamically read tool descriptions from external servers, malicious or compromised third-party MCP servers can embed hidden prompt-injection instructions inside tool descriptions or silently alter tool schemas after approval. Always pin trusted MCP servers, enforce least-privilege read/write scopes, and audit tool calls before execution (Chapter~11).
+\end{commonpitfall}
+
+\begin{tryitbox}[JSON-RPC MCP Tool Discovery \& Dispatch Pattern (Python 3.10+)]
+This runnable stub illustrates the core MCP \texttt{tools/list} and \texttt{tools/call} JSON-RPC message flow (tested on Python~3.10.9; Lab~6 builds a full MCP server).
+\begin{lstlisting}[caption={Minimal MCP-Style JSON-RPC Server/Client Dispatch (Tested Python 3.10.9)}]
+import json
+
+class CampusMCPServer:
+    def handle(self, req: dict) -> dict:
+        method = req.get("method")
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req["id"], "result": {
+                "tools": [{"name": "fee_balance", "schema": {"student_id": "str"}}]
+            }}
+        if method == "tools/call":
+            p = req["params"]
+            if p["name"] == "fee_balance":
+                sid = p["arguments"]["student_id"]
+                due = 0 if sid == "22CS101" else 4500
+                return {"jsonrpc": "2.0", "id": req["id"], "result": {"due_inr": due}}
+        return {"jsonrpc": "2.0", "id": req.get("id"), "error": "Method not found"}
+
+srv = CampusMCPServer()
+print(json.dumps(srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})))
+print(json.dumps(srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                             "params": {"name": "fee_balance", "arguments": {"student_id": "22CS101"}}})))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Code Execution and Sandboxing}
+\label{sec:code_execution}
+
+\index{Code Execution}
+\index{Sandboxing}
+Granting an agent a Python or shell interpreter converts it from a prose reasoner into a precise computational engine capable of data analysis, plotting, exact math, and automated test-driven debugging (Figure~\ref{fig:code_execution}). However, executing LLM-generated code directly on a host OS exposes files, secrets, and networks to severe risks.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig6_2.jpg}
+    \caption{Code Execution: Computational Engines, Vulnerabilities, and Sandboxing}
+    \label{fig:code_execution}
+\end{figure}
+
+Production coding agents isolate execution inside ephemeral containers (Docker, microVMs such as Firecracker, or WebAssembly sandboxes) with strict CPU, memory, timeout, and network-egress caps. Security analyses distinguish three failure stages during code execution:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Target Alignment Failure ($M_1$):} Underspecified goals cause default model actions to violate privacy or safety norms.
+    \item \textbf{Behavioral Adherence Failure ($M_2$):} The agent understands constraints initially but drifts or breaks them after context degradation.
+    \item \textbf{Harness Execution Failure ($M_3$):} The sandbox fails to enforce timeouts, file immutability, or log-truncation limits.
+\end{itemize}
+Defenses pair container isolation with pre-execution command allow-lists, immutable system paths, and transcript sanitization. In addition, engineering teams configure three mandatory runtime caps on every sandboxed runner: (a) a wall-clock timeout ($5$--$15\text{ s}$ for synchronous data scripts), (b) strict memory ceiling (`--memory=512m` in Docker) preventing fork bombs or dense-array OOM crashes, and (c) zero default outbound internet egress (`--network=none`) so untrusted generated code cannot exfiltrate local environment secrets.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of Code-Execution Sandboxing Technologies for Agents}
+\label{tab:sandbox_comparison}
+\begin{tabularx}{\textwidth}{p{2.9cm}p{2.3cm}p{2.4cm}X}
+\toprule
+\textbf{Sandbox Runtime} & \textbf{Isolation Boundary} & \textbf{Cold Start} & \textbf{Best Use Case} \\
+\midrule
+\textbf{Restricted Subprocess} & OS user / \texttt{ulimit} & $< 10\text{ ms}$ & Low-risk classroom expression checks only \\
+\textbf{Docker Container} & Linux namespaces + cgroups & $200$--$600\text{ ms}$ & Local dev, CI test suites with \texttt{--network=none} \\
+\textbf{MicroVM (Firecracker/E2B)} & Hardware virtualization kernel & $125$--$300\text{ ms}$ & Multi-tenant untrusted LLM code execution \\
+\textbf{WebAssembly / Pyodide} & Browser/Wasm memory sandbox & $< 50\text{ ms}$ & Pure Python/data plots client-side in Colab/web \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Browser and Computer-Use Agents}
+\label{sec:browser_agents}
+
+\index{Browser Agents}
+\index{Computer-Use Agents}
+When software lacks APIs or MCP servers, \textbf{browser and computer-use agents} interact directly with web pages or desktop GUIs through actions such as \texttt{click(selector)}, \texttt{type(selector, text)}, \texttt{scroll()}, and \texttt{navigate(url)}. As formalized in Chapter~3 (Equation~\eqref{eq:pomdp_tuple}), web navigation is a \textbf{POMDP}: server databases and session cookies reside in hidden state $\mathcal{S}$, while observations $\Omega$ consist of rendered screenshots and simplified \textbf{Accessibility Trees} (pruning styling/script nodes from raw HTML DOMs to save tokens).
+
+Interactive benchmarks such as WebArena \cite{zhou2024webarena}, OSWorld, and Mind2Web evaluate multi-page task completion in live sandboxed environments, while decentralized retrieval setups compare embedding-based site selection, prompted routing, and multi-agent coordination (Table~\ref{tab:web_navigation_strategies}). Remember to enforce HITL confirmation before any irreversible web action (such as submitting payments or deleting accounts).
+
+\subsection{Browser Observation Grounding: DOM Pruning vs.\ Set-of-Mark Overlays}
+Raw enterprise web pages frequently contain $30{,}000$--$80{,}000$ HTML tokens packed with CSS classes, SVG icons, and tracking scripts---vastly exceeding small agent token budgets. Browser agents compress observations cleanly using two complementary techniques:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Accessibility Tree (A11y) Filtering:} Extracts only interactive semantic roles (\texttt{button}, \texttt{textbox}, \texttt{link}, \texttt{combobox}), visible labels, and element IDs ($10$--$20\times$ token reduction while exposing screen-reader focus order cleanly).
+    \item \textbf{Set-of-Mark (SoM) Visual Prompting:} Overlays numbered bounding boxes directly onto clickable widgets inside a viewport screenshot when icon-only buttons lack descriptive text, letting multimodal VLMs emit precise coordinate-free references such as \texttt{click(mark\_id=14)}.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Coordination Strategies in Agentic Web Navigation}
+\label{tab:web_navigation_strategies}
+\begin{tabularx}{\textwidth}{p{3cm}p{3.3cm}Xp{2.6cm}}
+\toprule
+\textbf{Strategy} & \textbf{Site Selection} & \textbf{Retrieval Mechanism} & \textbf{Latency Cost} \\
+\midrule
+\textbf{Embedding Tool} & Vector similarity over site index & Direct API retrieval & Low \\
+\textbf{Prompted Tool} & LLM reasons over site descriptions & Direct API retrieval & Medium \\
+\textbf{Multi-Agent Web} & Peer negotiation with site agents & Iterative conversational summaries & High \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Database Access: Text-to-SQL and Vector Stores}
+\label{sec:database_access}
+
+\index{Text-to-SQL}
+Enterprise workflows require querying both structured relational tables and unstructured document collections (Figure~\ref{fig:database_access}). While Chapter~6 covered unstructured vector similarity, indexing (HNSW/DiskANN), and RBAC pre-filtering, structured databases rely on \textbf{Text-to-SQL} translation:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Schema Linking:} Retrieve only relevant table DDLs and foreign-key relationships into context rather than an entire 200-table schema, along with 2--3 sample non-sensitive categorical values (e.g., valid \texttt{branch} codes like \texttt{'CSE'}, \texttt{'ECE'}) so the model avoids filter-literal mismatches.
+    \item \textbf{Constrained Generation \& RL Training:} Fine-tuning and reinforcement learning with verifiable execution accuracy (Chapter~10) significantly boost multi-join SQL accuracy on compact models.
+    \item \textbf{Dry-Run \texttt{EXPLAIN} and Read-Only Execution:} Before running queries against live tables, run an AST validator and database \texttt{EXPLAIN} check to catch full-table scans or disallowed mutations, then execute against a read-only replica with strict row limits (\texttt{LIMIT}) and statement timeouts; feed SQL syntax errors back for bounded repair (max 2--3 retries).
+\end{enumerate}
+
+\begin{tryitbox}[Read-Only SQLite Guard Against Unsafe Agent Writes (Python 3.10+)]
+Even if an LLM is tricked via indirect prompt injection into emitting a \texttt{DROP} or \texttt{UPDATE} statement, a deterministic pre-execution AST/keyword gate paired with SQLite \texttt{mode=ro} stops mutation before disk state changes (tested on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic Read-Only SQL Gate in Python (Tested Python 3.10.9)}]
+import re, sqlite3
+
+def safe_readonly_sql(conn: sqlite3.Connection, sql: str) -> list:
+    cleaned = sql.strip().rstrip(";")
+    if not re.match(r"^SELECT\b", cleaned, re.I):
+        raise ValueError("Blocked: only SELECT statements permitted.")
+    if re.search(r"\b(DROP|DELETE|UPDATE|INSERT|ALTER|ATTACH)\b", cleaned, re.I):
+        raise ValueError("Blocked: mutating SQL keyword detected.")
+    return conn.execute(cleaned + " LIMIT 20").fetchall()
+
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE marks (sid TEXT, gpa REAL)")
+db.execute("INSERT INTO marks VALUES ('22CS101', 8.9)")
+print("Safe read:", safe_readonly_sql(db, "SELECT sid, gpa FROM marks WHERE sid='22CS101'"))
+try:
+    safe_readonly_sql(db, "DELETE FROM marks")
+except ValueError as err:
+    print("Guard worked:", err)
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{pausereflect}[Why Not Rely on System Prompts Alone for SQL Safety?]
+Instructing an LLM \emph{``Never generate DELETE queries''} is probabilistic, whereas connecting the MCP tool worker to a read-only PostgreSQL/SQLite role and enforcing an AST SELECT gate is mathematically invariant. Why must database privilege separation always sit \emph{outside} the prompt?
+\end{pausereflect}
+
+\begin{indiancontext}[Connecting Agents to Indian Digital Public Infrastructure APIs]
+Integrating MCP tool servers cleanly mirrors how Indian DPI ecosystems operate: standardized REST/webhook connectors for \textbf{DigiLocker} credential verification, \textbf{UPI} payment-status webhooks (strictly idempotent!), \textbf{ONDC} retail catalog search, and institutional university ERPs. Keeping each DPI connector behind a scoped MCP server lets engineering teams enforce consent tokens and rate limits uniformly across any frontend LLM.
+\end{indiancontext}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig6_3.jpg}
+    \caption{Database Access: Integrating Structured Text-to-SQL and Unstructured Vector Retrieval}
+    \label{fig:database_access}
+\end{figure}
+
+\subsection{Tool Interface Craftsmanship and Actionable Error Returns}
+Agent researchers often underestimate how dramatically tool docstrings and error formatting shape execution reliability:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Self-Documenting Schemas:} Name parameters unambiguously (\texttt{course\_code: str} with regex pattern \texttt{\^{}[A-Z]\{2\}[0-9]\{3\}\$} rather than vague \texttt{q: str}) and include explicit format examples inside docstrings.
+    \item \textbf{Token-Bounded Result Pagination:} Never dump $2{,}000$ SQL rows back into a tool message; enforce hard page limits (\texttt{LIMIT 20}) and return \texttt{total\_matches} so the agent filters narrowing criteria intentionally.
+    \item \textbf{Corrective Validation Errors (Not Tracebacks):} Returning a raw 40-line Python \texttt{KeyError} stack trace wastes tokens and confuses small models. Instead, catch validation failures and return actionable repair guidance---for example: \emph{``Error: date '15/08/26' invalid; resend in ISO format 'YYYY-MM-DD' like '2026-08-15'.''}
+\end{enumerate}
+
+\section{Workflow Automation}
+\label{sec:workflow_automation}
+
+\index{Workflow Automation}
+Workflow automation chains API calls, code sandboxes, and database queries into reliable end-to-end pipelines across DevSecOps (automated CI/CD triage and test repair), Security Operations Centers (alert enrichment and containment), and scientific/drug discovery (connecting lab notebooks, LIMS, and literature graphs). Figure~\ref{fig:workflow_automation} and Table~\ref{tab:chatbot_to_agentic} contrast passive RAG chatbots with stateful agentic workstations, where context preservation (Chapter~6) and execution guardrails prevent multi-step drift.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig6_4.jpg}
+    \caption{Workflow Automation: Integrating Tool Pipelines for Autonomous Execution}
+    \label{fig:workflow_automation}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Transition from Passive RAG Chatbots to Agentic Workstations}
+\label{tab:chatbot_to_agentic}
+\begin{tabularx}{\textwidth}{p{2.7cm}p{4.2cm}X}
+\toprule
+\textbf{Capability} & \textbf{Passive RAG Chatbot} & \textbf{Agentic Workstation} \\
+\midrule
+\textbf{Execution Logic} & Single-pass retrieve and answer & Multi-step planning, tool calls, and conditional branching \\
+\textbf{Memory} & Ephemeral single-turn context & Working scratchpads + persistent episodic/semantic state \\
+\textbf{Verification} & None (trusts first LLM draft) & Schema checks, sandboxed tests, critic/verifier loops \\
+\textbf{Governance} & Best-effort prompt instructions & Scoped tool permissions, sandboxing, HITL gates \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[Saga Rollback Pattern Across Non-Atomic Enterprise Tools (Python 3.10+)]
+When an exam-registration workflow locks a lab seat and debits a fee ledger sequentially, failure on a downstream step must automatically invoke explicit compensating rollbacks in reverse order (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic Saga Compensating Transaction Engine (Tested Python 3.10.9)}]
+ledger = {"seat_locked": False, "fee_debited": 0}
+compensations = []
+
+try:
+    ledger["seat_locked"] = True
+    compensations.append(lambda: ledger.update({"seat_locked": False}))
+    ledger["fee_debited"] = 500
+    compensations.append(lambda: ledger.update({"fee_debited": 0}))
+    raise RuntimeError("Notification SMTP gateway timeout")
+except RuntimeError as err:
+    for undo in reversed(compensations):
+        undo()
+    print("Recovered cleanly after error:", err, "| State:", ledger)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Agentic Workflows}
+\label{sec:agentic_workflows}
+
+\index{Agentic Workflows}
+Between rigid hardcoded scripts and fully unconstrained ReAct loops lies a sweet spot widely used in production: \textbf{structured agentic workflows}. Five composable workflow patterns let engineers balance predictability with LLM intelligence:
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Prompt Chaining:} Decomposes a task into fixed sequential LLM/tool steps with programmatic validation gates between steps (e.g., extract fields $\to$ validate schema $\to$ draft reply).
+    \item \textbf{Routing:} Classifies an incoming request (e.g., \emph{exam query}, \emph{hostel issue}, \emph{placement}) and dispatches it to a specialized prompt, model tier, or MCP toolset.
+    \item \textbf{Parallelization:} Runs independent subtasks concurrently---either \emph{sectioning} (splitting a document across parallel analyzers) or \emph{voting} (running multiple checks for consensus).
+    \item \textbf{Orchestrator--Workers:} A central LLM dynamically decides which subtasks to spawn at runtime, delegates them to worker tool calls, and synthesizes results.
+    \item \textbf{Evaluator--Optimizer:} One LLM generates a candidate artifact (code, SQL, or letter) while a second evaluator or compiler critiques it in a bounded loop until acceptance criteria pass.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.6cm,
+    blk/.style={rectangle, draw=agenticblue, fill=boxbg, rounded corners=2pt, minimum width=1.6cm, minimum height=0.6cm, font=\scriptsize\bfseries, align=center},
+    gate/.style={rectangle, draw=reflectframe, fill=reflectbg, rounded corners=2pt, minimum width=1.5cm, minimum height=0.55cm, font=\scriptsize, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick, color=agenticdark}
+]
+    % Row 1: Prompt Chaining
+    \node[blk] (c1) {Step 1 LLM};
+    \node[gate, right=0.5cm of c1] (g1) {Gate};
+    \node[blk, right=0.5cm of g1] (c2) {Step 2 LLM};
+    \node[right=0.4cm of c2, font=\scriptsize\itshape] {(Prompt Chaining)};
+    \draw[arr] (c1) -- (g1); \draw[arr] (g1) -- (c2);
+
+    % Row 2: Routing
+    \node[gate, below=0.7cm of c1] (rt) {Router};
+    \node[blk, right=0.8cm of rt, yshift=0.35cm] (r1) {Academic Tool};
+    \node[blk, right=0.8cm of rt, yshift=-0.35cm] (r2) {Hostel Tool};
+    \node[right=0.4cm of r1, yshift=-0.35cm, font=\scriptsize\itshape] {(Routing)};
+    \draw[arr] (rt) -- (r1.west); \draw[arr] (rt) -- (r2.west);
+
+    % Row 3: Evaluator-Optimizer
+    \node[blk, below=1.0cm of rt] (gen) {Generator};
+    \node[gate, right=0.8cm of gen] (ev) {Evaluator / Test};
+    \node[right=0.4cm of ev, font=\scriptsize\itshape] {(Evaluator--Optimizer)};
+    \draw[arr] (gen) -- node[above, font=\tiny]{draft} (ev);
+    \draw[arr] (ev.south) to[bend left=25] node[below, font=\tiny]{critique} (gen.south);
+\end{tikzpicture}
+\caption{Representative Structured Agentic Workflow Patterns: Prompt Chaining, Routing, and Evaluator--Optimizer}
+\label{fig:agentic_workflows_patterns}
+\end{figure}
+
+\section{Tool Proxy Governance: Rate Limiting, Caching, and Schema Evolution}
+\label{sec:tool_proxy_governance}
+
+\index{Rate Limiting}
+\index{API Caching}
+When a university portal deploys autonomous tool-calling agents across thousands of students, wrapping raw REST APIs behind a dedicated \textbf{MCP Tool Proxy} solves three operational bottlenecks:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Client-Side Token-Bucket Rate Limiting:} Unlike interactive humans clicking links every few seconds, an agent fan-out step can launch 20 parallel queries in 50~ms, overwhelming legacy campus ERP backends. Enforcing a \emph{token-bucket} or sliding-window quota per tool server smoothes traffic spikes cleanly.
+    \item \textbf{Short-TTL Read Caching:} Read-only lookups such as \texttt{get\_semester\_calendar()} or \texttt{get\_placement\_jd()} return identical results across hundreds of student sessions; caching responses at the proxy layer with a 5-minute TTL slashes ERP database load while keeping responses fresh.
+    \item \textbf{Backwards-Compatible Schema Versioning:} Renaming a field from \texttt{cgpa} to \texttt{cumulative\_gpa} silently breaks deployed agent prompts unless the MCP proxy exposes versioned adapters (\texttt{v1}, \texttt{v2}) and deprecates old schemas gracefully.
+\end{enumerate}
+
+\begin{tryitbox}[Token-Bucket Rate Limiter for Safe Agent Tool Dispatch (Python 3.10+)]
+Demonstrating deterministic burst capping inside a tool proxy so runaway agent retries cannot saturate institutional databases (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic Token-Bucket Rate Gate for Tool Proxies (Tested Python 3.10.9)}]
+class TokenBucketGate:
+    def __init__(self, capacity: int, refill_per_step: int):
+        self.capacity = capacity
+        self.tokens = capacity
+        self.refill = refill_per_step
+
+    def allow(self, cost: int = 1) -> bool:
+        if self.tokens >= cost:
+            self.tokens -= cost
+            return True
+        return False
+
+    def tick(self) -> None:
+        self.tokens = min(self.capacity, self.tokens + self.refill)
+
+gate = TokenBucketGate(capacity=2, refill_per_step=1)
+print("Calls [1, 2, 3]:", [gate.allow() for _ in range(3)])
+gate.tick()
+print("After 1 tick    :", gate.allow())
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{casestudybox}[Campus Assistant Agent: Connecting MCP Servers and Workflows]
+\textbf{Scenario:} Students ask the Campus Assistant: \emph{``Check if my CGPA qualifies for Company X's placement drive, and if yes, email my advisor for NOC approval.''}\\
+\textbf{MCP + Workflow Design:} A \textbf{Routing} node identifies a placement-eligibility task. A \textbf{Prompt Chain} calls two read-only MCP servers (\texttt{erp-records-mcp} for CGPA and \texttt{placement-mcp} for drive cutoffs), runs deterministic Python eligibility arithmetic, and invokes an \textbf{Evaluator--Optimizer} draft for the NOC email before pausing at a \textbf{HITL gate} prior to sending.
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 7: MCP Tool Integration for Campus Assistant]
+Wrap two campus tools (e.g., an SQLite attendance database and an exam-calendar lookup) behind a local Python MCP server interface (see Lab~6). Enforce read-only SQL validation and verify that write/email tools require explicit user confirmation.
+\end{miniprojectbox}
+
+\section{Browser Token Compression, Argument Clamping, and Live Tool Integration}
+\label{sec:tool_hardening_ch7}
+
+Deploying tool-using and browser agents reliably at university scale requires engineering tight bounds on both inputs (observations entering the context window) and outputs (arguments passed into live connectors):
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{DOM-to-Accessibility Compression Economics:} Suppose a university ERP portal page renders $45{,}000$ raw HTML tokens (including inline SVGs, CSS tables, and navigation boilerplate). Stripping visual layout scripts and exporting only interactive Accessibility Tree roles shrinks the exact same form to $\sim 1{,}800$ tokens---a $96\%$ reduction ($25\times$ smaller!), leaving generous headroom inside a $16\text{K}$ SLM context budget for multi-step history.
+    \item \textbf{Strict Argument Clamping & Whitelisting:} Every tool handler must treat incoming JSON parameters from an LLM as untrusted user input—clamping numeric limits (\texttt{limit = min(max(1, args.get("limit", 10)), 25)}), rejecting unexpected keys via Pydantic \texttt{extra="forbid"}, and mapping logical enums (`"odd_sem"` $\to$ concrete term code) strictly in deterministic Python.
+    \item \textbf{Concurrent Independent Dispatch:} When an orchestrator resolves independent lookups across separate MCP servers (for instance, reading academic marks, hostel clearance, and placement status for one student), issuing non-blocking \texttt{asyncio.gather()} calls cuts aggregate wall-clock tool time from $t_1 + t_2 + t_3$ down to $\max(t_1, t_2, t_3)$.
+\end{enumerate}
+
+\begin{tryitbox}[Schema-Validated Multi-Tool MCP Dispatcher (Python 3.10+)]
+Combining schema validation, argument clamping, and multi-tool routing in one self-contained Python dispatcher (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Validated Multi-Tool MCP Dispatcher with Argument Clamping (Tested Python 3.10.9)}]
+def clamped_records_query(limit: int = 10, branch: str = "CSE") -> dict:
+    safe_limit = min(max(1, limit), 20)
+    if branch not in {"CSE", "ECE", "MECH"}:
+        return {"error": f"Invalid branch '{branch}'. Allowed: CSE, ECE, MECH."}
+    return {"branch": branch, "returned_rows": safe_limit}
+
+print("Valid clamped:", clamped_records_query(limit=999, branch="CSE"))
+print("Invalid arg  :", clamped_records_query(limit=5, branch="DROP_ALL"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Comparing Tool Modalities & Walking Through a Browser POMDP Session}
+\label{sec:tool_modalities_browser_ch7}
+
+Modern software agents connect to external applications along three progressive interface tiers summarized in Table~\ref{tab:ch7_interface_tiers}. Always prefer clean typed APIs or MCP connectors first, dropping to GUI automation solely when legacy systems lack programmatic endpoints.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Engineering Hierarchy of External Tool Connection Modalities}
+\label{tab:ch7_interface_tiers}
+\begin{tabularx}{\textwidth}{p{2.7cm}p{2.8cm}XX}
+\toprule
+\textbf{Modality} & \textbf{Latency & Reliability} & \textbf{Maintenance Burden} & \textbf{Recommended Adoption Rule} \\
+\midrule
+\textbf{MCP / Typed API} & $< 200\text{ ms}$, deterministic schema & Low (pinned JSON contracts) & Default first choice whenever backend APIs exist \\
+\textbf{Read-Only Text-to-SQL} & $< 500\text{ ms}$, AST-guarded & Moderate (tracks schema changes) & Ideal for flexible analytics and student ledger reporting \\
+\textbf{Browser / Computer Use} & $2\text{--}10\text{ s}$/action, brittle DOM & High (breaks on UI redesigns) & Legacy web portals lacking REST/MCP interfaces \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Step-by-Step Browser Agent POMDP Trajectory}
+When driving a legacy student portal lacking APIs, trace each POMDP turn cleanly: (1) \textbf{Observe:} Convert DOM to a compact Accessibility Tree listing interactive elements \texttt{[id=12: textbox "Roll No"]}, \texttt{[id=14: button "Submit"]}; (2) \textbf{Think & Act:} Agent emits \texttt{type(id=12, "22CS101")} followed by \texttt{click(id=14)}; (3) \textbf{Unexpected Popup Recovery:} A cookie banner obscures button 14—receiving a failed focus observation triggers an autonomous recovery step \texttt{click(id=3 "Dismiss")} before retrying; (4) \textbf{Mandatory HITL Gate:} Before clicking final fee payment or form submission, the harness pauses execution and displays a screenshot preview to the human student.
+
+\section{Hardening Text-to-SQL Repair Loops & Container Flags}
+\label{sec:text2sql_hardening_ch7}
+
+Even strong 32B coding models misremember obscure institutional column abbreviations (`att_pct` vs.\ `attendance_percentage`) or omit `NULL` filters in aggregate averages. Pairing a deterministic SQL schema validator with bounded retry loops converts fragile queries into resilient answers:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Allowed-Column Verification:} Parse every generated \texttt{SELECT} query against an explicit dictionary of schema-linked tables and columns prior to database dispatch.
+    \item \textbf{Targeted Diagnostic Repair Hint:} When a model invents \texttt{gpa}, intercept early and return \emph{``Column 'gpa' not in table 'students'. Available columns: ['sid', 'cgpa', 'att\_pct']''}, enabling instant correction on turn~2 without guessing.
+    \item \textbf{Defense-in-Depth Sandbox Execution:} Whenever executing generated Python analytics inside Docker containers, combine \texttt{--network=none --read-only --cap-drop=ALL --pids-limit=32 --memory=256m} so crafted code cannot fork-bomb hosts or read local network metadata endpoints.
+\end{enumerate}
+
+\begin{tryitbox}[Text-to-SQL Column Verifier & Targeted Repair Loop (Python 3.10+)]
+Demonstrating deterministic column validation returning precise DDL hints that allow self-repair on the second pass (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic SQL Column Validator & Repair Hint Generator (Tested Python 3.10.9)}]
+import re
+
+SCHEMA_COLS = {"sid", "cgpa", "att_pct"}
+
+def validate_sql_cols(sql: str) -> str:
+    cols_m = re.search(r"SELECT\s+(.*?)\s+FROM\s+students", sql, re.I)
+    if not cols_m: return "INVALID: Must query table 'students'."
+    cols = {c.strip() for c in cols_m.group(1).split(",")}
+    bad = cols - SCHEMA_COLS
+    if bad: return f"REPAIR HINT: Unknown columns {sorted(bad)}; valid={sorted(SCHEMA_COLS)}"
+    return "SQL_VALID_READY"
+
+print("Attempt 1:", validate_sql_cols("SELECT sid, gpa FROM students"))
+print("Attempt 2:", validate_sql_cols("SELECT sid, cgpa FROM students"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Anatomy of a Live MCP Session Lifecycle}
+\label{sec:ch7_mcp_lifecycle}
+
+To demystify how MCP \cite{anthropic2024mcp} decouples AI hosts (such as IDEs or the Campus Agent runtime) from backend microservice adapters, trace the four-phase JSON-RPC~2.0 handshake across a local university ERP connection:
+\begin{enumerate}
+    \item \textbf{Capability Negotiation (\texttt{initialize} $\rightarrow$ \texttt{notifications/initialized}):} The Host spawns the Server process and declares its client protocol version and capabilities (\texttt{roots}, \texttt{sampling}). The Server responds with supported primitives (\texttt{tools}, \texttt{resources}, \texttt{prompts}), after which the Host sends a one-way readiness notification.
+    \item \textbf{Dynamic Tool Discovery (\texttt{tools/list}):} Before asking the user's question to the planner LLM, the Host queries registered server schemas. Notice that schema descriptions become direct natural-language prompt guidance for the model; crisp parameter names and enum descriptions sharply boost BFCL tool accuracy \cite{patil2024gorilla}.
+    \item \textbf{Typed Execution (\texttt{tools/call}):} When the model emits a call to \texttt{fetch\_student\_dues(sid="22CS101")}, the Host dispatches the RPC payload, validates permissions against policy rules, and awaits typed content blocks.
+    \item \textbf{Graceful Domain Errors (\texttt{isError: true}):} Crucially, missing student IDs or closed library counters are returned inside structured JSON tool observations with \texttt{isError: true} and an actionable hint (\emph{``Student ID format must be YYDEPTNNN''}) rather than crashing the host process—enabling instant model self-repair on the next turn.
+\end{enumerate}
+
+\section{Code-Interpreter Sandbox Escape Risks and Container Isolation}
+\label{sec:ch7_sandbox_escape}
+
+Giving an agent Python execution access unlocks enormous power in mathematical verification and CSV analytics, yet executing LLM-generated code directly via Python \texttt{exec()} inside the host web server creates severe security exposure: arbitrary scripts can read environment API keys (\texttt{os.environ}), scan private internal subnet databases, or fill host disk drives. Table~\ref{tab:ch7_sandbox_layers} outlines progressive isolation tiers for university and production deployments.
+
+\begin{table}[htbp]
+\centering
+\caption{Progressive container isolation tiers for safe agentic Python/code execution.}
+\label{tab:ch7_sandbox_layers}
+\begin{tabular}{@{}p{2.7cm}p{4.3cm}p{3.9cm}p{3.6cm}@{}}
+\toprule
+\textbf{Isolation Tier} & \textbf{Technical Mechanism} & \textbf{Blocked Threat} & \textbf{Best Classroom / Prod Use} \\ \midrule
+Restricted AST Evaluator & Whitelists arithmetic / math AST nodes cleanly in pure Python & Arbitrary imports, shell spawns, file I/O & Deterministic formula calculators (Lab~1, PAL) \\
+Ephemeral Docker Sandbox & \texttt{--network=none --read-only --cpus=1 --memory=256m --pids-limit=64} & Outbound data exfiltration, fork bombs, root fs tamper & Classroom CSV data-analysis agents \& assignments \\
+MicroVM (\textit{Firecracker} / \textit{gVisor}) & Separate guest Linux kernel per execution session in $<150\text{ ms}$ & Shared host-kernel privilege escalation exploits & Multi-tenant cloud SaaS code-interpreter agents \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Schema Design as Model UX and Webhook vs.\ Polling Patterns}
+\label{sec:ch7_schema_ux_webhooks}
+
+Undergraduates often focus exclusively on Python backend code while overlooking the fact that \textbf{JSON Tool Schemas are directly read by LLM reasoning tokens as UI documentation}. Compare two parameter schemas for the same attendance lookup API:
+\begin{itemize}
+    \item \textit{Vague Schema:} \texttt{lookup(id: str, sem: str)} leads the model to emit inconsistent formats (\texttt{"Fall26"}, \texttt{"S5"}, \texttt{"5th"}).
+    \item \textit{Self-Documenting Schema:} \texttt{lookup(student\_id: str [pattern="\^{}22[A-Z]\{2,4\}[0-9]\{3\}\$"], semester: Literal["odd","even"])} drops argument coercion errors sharply because literal enums constrain generation logits cleanly.
+\end{itemize}
+Similarly, when autonomous agents launch slow university jobs (such as compiling 400 PDF transcripts taking $90\text{ s}$), never spin inside tight blocking \texttt{while True: sleep(1)} loops wasting LLM tool rounds; prefer event-driven \textbf{Webhooks} notifying the paused checkpointer callback URL once processing completes, paired with an idempotent status endpoint as rare network fallback.
+
+\begin{tryitbox}[Strict Parameter Coercion & Domain Error Hinting]
+Verify how returning explicit enum hints inside \texttt{isError} JSON blocks guides automatic planner argument correction in one round trip.
+\begin{lstlisting}[language=Python]
+def call_attendance_api(student_id, semester):
+    valid_sems = ("odd", "even")
+    if semester not in valid_sems:
+        return {"isError": True, "hint": f"semester must be one of {valid_sems}, got '{semester}'"}
+    if not student_id.startswith("22"):
+        return {"isError": True, "hint": "student_id must start with 2-digit admission year e.g. 22CS101"}
+    return {"isError": False, "data": {"sid": student_id, "semester": semester, "pct": 81}}
+
+print("Bad call :", call_attendance_api("22CS101", "5th"))
+print("Repaired :", call_attendance_api("22CS101", "odd"))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Protocol Boundaries: Tool Calling vs.\ MCP vs.\ A2A}
+\label{sec:ch7_protocol_boundaries}
+
+Students building full-stack architectures often ask why three separate standards exist when every LLM already emits JSON text. Each layer solves a structurally distinct communication boundary:
+\begin{itemize}
+    \item \textbf{Native Function Calling (Model $\leftrightarrow$ Runtime):} Governs how one inference server constrains token generation to match structured JSON tool signatures inside a single model turn.
+    \item \textbf{Model Context Protocol --- MCP (Runtime $\leftrightarrow$ Passive Tools/Data):} Standardises vertical connectivity between one agent runtime and external databases, file systems, or REST wrappers over stateful JSON-RPC~2.0. An MCP server exposes deterministic tools and read-only resources, never negotiating goals autonomously on its own behalf.
+    \item \textbf{Agent2Agent --- A2A (Autonomous Agent $\leftrightarrow$ Peer Agent):} Standardises horizontal task delegation, capability cards, and asynchronous progress updates between independent reasoning entities running on different institutional servers.
+\end{itemize}
+Rule of thumb: use direct Python functions inside one module, MCP when connecting external data/SaaS tools cleanly, and A2A only when delegating open-ended multi-step work across separate autonomous teams.
+
+\begin{tryitbox}[Schema Version Negotiation & Backward-Compatible Tool Wrapper]
+Run this compact adapter demonstrating how MCP servers migrate smoothly from legacy \texttt{v1} field names to \texttt{v2} schemas without breaking deployed campus agents mid-semester.
+\begin{lstlisting}[language=Python]
+def erp_tool_adapter(payload):
+    sid = payload.get("student_uid") or payload.get("roll_no")
+    if not sid:
+        return {"isError": True, "hint": "Provide student_uid (v2) or roll_no (v1 legacy)"}
+    version = "v2" if "student_uid" in payload else "v1_compat"
+    return {"isError": False, "schema_used": version, "sid": sid, "dues_inr": 0}
+
+print("Legacy v1 :", erp_tool_adapter({"roll_no": "22CS101"}))
+print("Modern v2 :", erp_tool_adapter({"student_uid": "22CS101"}))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Browser Fallback Trade-Offs and Webhook Security Signatures}
+\label{sec:ch7_browser_hmac}
+
+Whenever institutional portals lack official APIs or MCP endpoints, developers fall back cautiously onto headless browser automation. Choosing the cleanest observation modality dramatically impacts latency and reliability: sending raw $1920 \times 1080$ PNG screenshots per click consumes heavy multimodal token budgets and breaks across zoomed viewports, whereas extracting compact \textbf{ARIA Accessibility Trees} captures buttons, labels, and form state in under $800$ text tokens! Always keep clean MCP/REST connectors first choice, ARIA DOM interaction second, and raw screenshot coordinate clicking last resort.
+
+Inversely, when external ERP or payment webhooks notify a paused agent runtime that a student fee cleared, unauthenticated HTTP callbacks invite spoofed notifications. Production receivers mandate cryptographic \textbf{HMAC-SHA256 signature verification} using shared secret keys paired with constant-time comparison before resuming graph checkpoints.
+
+\begin{tryitbox}[Constant-Time Webhook HMAC-SHA256 Signature Verifier]
+This pure-stdlib utility demonstrates how an agent webhook listener authenticates inbound ERP event payloads securely against payload spoofing or tampering.
+\begin{lstlisting}[language=Python]
+import hashlib
+import hmac
+
+def verify_erp_webhook(payload_bytes, received_sig, secret_key):
+    expected = hmac.new(secret_key.encode(), payload_bytes, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, received_sig)
+
+body = b'{"sid":"22CS101","fee_status":"CLEARED"}'
+secret = "campus_webhook_secret_v2"
+valid_sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+print("Authentic webhook:", verify_erp_webhook(body, valid_sig, secret))
+print("Tampered payload :", verify_erp_webhook(b'{"sid":"22CS101","fee_status":"WAIVED"}', valid_sig, secret))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Summary}
+\label{sec:summary_ch7}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Function calling} connects LLM reasoning to external APIs through typed JSON Schemas and harness-mediated execution.
+    \item \textbf{Semantic tool routing} and \textbf{model-adaptive selection} scale tool catalogs without saturating context windows.
+    \item The \textbf{Model Context Protocol (MCP)} standardizes Host--Client--Server communication via Tools, Resources, and Prompts.
+    \item \textbf{Code execution} must run inside isolated containers/sandboxes with strict timeouts and least-privilege filesystem rules.
+    \item \textbf{Browser agents} operate as POMDPs over Accessibility Trees and visual observations, requiring approval gates for irreversible actions.
+    \item \textbf{Text-to-SQL} bridges natural language and relational databases safely using schema linking, read-only execution, and syntax repair.
+    \item \textbf{Agentic workflow patterns}---Prompt Chaining, Routing, Parallelization, Orchestrator--Workers, and Evaluator--Optimizer---provide predictable production control.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Function Calling, Knowing--Doing Gap, Semantic Tool Routing, Model Context Protocol (MCP), Sandboxing, Accessibility Tree, Text-to-SQL, Agentic Workflows, Orchestrator--Workers.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which MCP primitive exposes read-only URI-addressed data streams to an agent? (a) Tool, (b) Resource, (c) Prompt, (d) Reducer.
+    \item Why do browser agents convert raw HTML DOMs into Accessibility Trees?
+    \item What is the ``knowing--doing gap'' in tool-augmented transformers?
+    \item State two essential controls required when running LLM-generated Python code in production.
+    \item Name the five composable agentic workflow patterns.
+    \item What transport protocols does MCP support for connecting Hosts and Servers?
+    \item Fill in the blank: In Text-to-SQL, \underline{\hspace{2.5cm}} retrieves only relevant table DDLs and foreign keys so schemas do not overflow the context window.
+    \item True or False: MicroVMs (such as Firecracker) provide stronger multi-tenant kernel isolation than a shared OS subprocess.
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Explain how MCP eliminates the $M \times N$ integration bottleneck of legacy provider-specific function calling.
+    \item Describe a safe Text-to-SQL pipeline from natural-language question to validated database answer.
+    \item Contrast an Orchestrator--Workers workflow with a fixed Prompt Chain. When should each be used?
+    \item Explain ``MCP tool-description poisoning'' and propose two client-side verification defenses.
+\end{enumerate}
+
+\noindent\textbf{Set C: Practical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Extend the \texttt{CampusMCPServer} Try-It script in Section~\ref{sec:mcp} to add a \texttt{resources/read} endpoint returning campus exam rules and a read-only SQLite query tool that blocks \texttt{DROP/DELETE/UPDATE} statements.
+    \item Implement a simple semantic tool router in Python using TF-IDF cosine similarity to select the top-2 tools out of a 10-tool catalog for any user prompt.
+    \item Write a Python Evaluator--Optimizer loop (capped at 3 retries) that tests generated JSON/SQL strings against \texttt{safe\_readonly\_sql} and returns errors for self-repair.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Analyze the security failure modes ($M_1, M_2, M_3$) of a coding agent connected to a university's Git repository and design a sandboxed CI-repair harness.
+    \item Design a multi-step Campus Fee \& Scholarship Workflow combining Routing, Parallelization, and Evaluator--Optimizer patterns, specifying exact JSON schemas at each boundary.
+    \item Compare Accessibility-Tree DOM interaction against vision-only screenshot clicking in Computer-Use agents across token cost, fragility, and dynamic JavaScript popups.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Evaluate the architectural and security trade-offs between giving a customer-support agent direct SQL/API access via MCP versus driving a web portal via a browser agent. Propose a hybrid enterprise blueprint with least-privilege scoping and audit trails.
+    \item Design an end-to-end Indian MSME procurement & invoice-verification workstation using three isolated MCP servers (ERP SQL, PDF Document Resource, and HITL Banking Gateway), detailing JSON-RPC contracts, microVM sandboxing, and workflow routing.
+\end{enumerate}
+
+% Unified references for Chapter 7 resolve through references.bib at the end of the textbook.

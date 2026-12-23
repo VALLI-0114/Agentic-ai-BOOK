@@ -1,0 +1,660 @@
+% =============================================================================
+% chapter10.tex -- Chapter 10: Learning and Adaptation in Agents
+% =============================================================================
+\chapter{Learning and Adaptation in Agents}
+\label{ch:learning_adaptation}
+
+\begin{learningobjectives}[Chapter 10 Learning Objectives (\cotag{CO3})]
+\textbf{Prerequisites:} Chapter~3 (MDPs, Bellman equations, Value Iteration), Chapter~5 (reflection and feedback), and basic calculus/probability.\\
+\textbf{Why This Chapter Matters:} Dynamic environments drift, APIs evolve, and fixed prompts cannot master every domain nuance. Reinforcement Learning (RL)---from classical Q-Learning and SARSA to Policy Gradients, RLHF, DPO, GRPO, and non-parametric Just-In-Time RL---equips agents to learn continuously from rewards and feedback.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Define model-free Reinforcement Learning, exploration vs.\ exploitation, on-policy vs.\ off-policy TD control, RLHF, DPO, and RLVR.
+    \item \bloomtag{L2}{Understand} Contrast Q-Learning and SARSA, Policy Gradients and Actor--Critic methods, and parametric fine-tuning vs.\ non-parametric adaptation.
+    \item \bloomtag{L3}{Apply} Implement tabular Q-Learning on a Gridworld MDP and compute GRPO group-relative advantages in Python.
+    \item \bloomtag{L4}{Analyze} Diagnose advantage collapse, catastrophic forgetting, stream drift, and inference overthinking in adaptive agents.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Reinforcement Learning Basics for Agents}
+\label{sec:rl_basics}
+
+\index{Reinforcement Learning (RL)}
+\index{Exploration vs.\ Exploitation}
+In Chapter~3, dynamic programming solved MDPs assuming full knowledge of transition probabilities $P(s'\mid s,a)$ and rewards $R$. In real-world agentic tasks, transition models are rarely known in advance. \textbf{Reinforcement Learning (RL)} learns optimal policies purely from trial-and-error experience trajectories $(S_0, A_0, R_1, S_1, A_1, R_2, \dots)$ \cite{sutton2018rl}.
+
+An RL agent balances two competing imperatives:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Exploitation:} Choosing the action with highest currently estimated return $Q(s, a)$.
+    \item \textbf{Exploration:} Trying alternative actions to discover potentially higher-reward trajectories.
+\end{itemize}
+A classic simple strategy is \textbf{$\epsilon$-greedy exploration}: with probability $1-\epsilon$, pick $\argmax_a Q(s, a)$; with probability $\epsilon$, select an action uniformly at random (decaying $\epsilon$ over episodes).
+
+\subsection{Stateless Contextual Routing via UCB1 and Thompson Sampling}
+Before sequential state transitions even matter, agents routinely face stateless selection problems---such as routing incoming student queries across $K$ prompt templates or compact SLM endpoints without wasting budget on bad routes (\textbf{Multi-Armed Bandits}). Two mathematically principled strategies outperform naive random $\epsilon$-greedy:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Upper Confidence Bound (UCB1):} Chooses arm $a$ maximizing empirical mean reward $\hat{\mu}_a$ plus an optimistic uncertainty bonus shrinking as visit count $N_t(a)$ grows:
+    \begin{equation}
+    a_t = \argmax_{a \in \{1,\dots,K\}} \left[ \hat{\mu}_a + c\sqrt{\frac{\ln t}{N_t(a)}} \right]
+    \label{eq:ucb1}
+    \end{equation}
+    where $t$ is total trials and $c > 0$ balances exploration versus exploitation. Under-tested arms automatically earn high uncertainty bonuses until verified.
+    \item \textbf{Thompson Sampling:} Maintains a Bayesian posterior (for binary rewards, $\mathrm{Beta}(\alpha_a, \beta_a)$ with observed successes $\alpha_a - 1$ and failures $\beta_a - 1$), samples one candidate rate $\theta_a \sim \mathrm{Beta}(\alpha_a, \beta_a)$ per arm at decision time, and picks $\argmax_a \theta_a$---naturally adapting exploration to posterior uncertainty.
+\end{itemize}
+
+\begin{keyconcept}[Worked UCB1 Routing Example: Selecting Two Agent Prompt Templates]
+Suppose at trial $t = 20$ ($c = \sqrt{2}$), Prompt~A was tested $N(A)=15$ times with average rubric score $\hat{\mu}_A = 0.80$, while new Prompt~B was tested $N(B)=5$ times with $\hat{\mu}_B = 0.72$. Evaluating Equation~\eqref{eq:ucb1} ($\ln 20 \approx 2.996$):
+\[
+\mathrm{UCB}_A = 0.80 + \sqrt{\frac{2 \times 2.996}{15}} \approx 0.80 + 0.632 = 1.432, \qquad
+\mathrm{UCB}_B = 0.72 + \sqrt{\frac{2 \times 2.996}{5}} \approx 0.72 + 1.095 = 1.815.
+\]
+Despite Prompt~B's lower sample average ($0.72 < 0.80$), UCB1 routes query $21$ to Prompt~B because its wider epistemic uncertainty interval leaves higher upside until more trials tighten the bound.
+\end{keyconcept}
+
+\section{Q-Learning and SARSA}
+\label{sec:qlearning_sarsa}
+
+\index{Q-Learning}
+\index{SARSA}
+Temporal-Difference (TD) learning updates action-value estimates $Q(s, a)$ after each transition step without waiting for an episode to finish \cite{sutton2018rl}:
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{SARSA (On-Policy TD Control):} Evaluates and improves the \emph{same} behavior policy (e.g., $\epsilon$-greedy) that generates the experience tuple $(S_t, A_t, R_{t+1}, S_{t+1}, A_{t+1})$:
+    \begin{equation}
+    Q(S_t, A_t) \leftarrow Q(S_t, A_t) + \alpha \Big[ R_{t+1} + \gamma Q(S_{t+1}, A_{t+1}) - Q(S_t, A_t) \Big]
+    \label{eq:sarsa}
+    \end{equation}
+    \item \textbf{Q-Learning (Off-Policy TD Control):} Learns the optimal value function $Q^*$ directly regardless of the exploration policy by bootstrapping from the greedy maximum at $S_{t+1}$:
+    \begin{equation}
+    Q(S_t, A_t) \leftarrow Q(S_t, A_t) + \alpha \Big[ R_{t+1} + \gamma \max_{a' \in \mathcal{A}} Q(S_{t+1}, a') - Q(S_t, A_t) \Big]
+    \label{eq:qlearning}
+    \end{equation}
+    where $\alpha \in (0, 1]$ is the learning rate and the bracketed term is the \textbf{TD error} $\delta_t$. Because SARSA accounts for accidental exploratory slips near hazards (e.g., cliffs), it learns safer paths during training, whereas Q-Learning converges directly to the optimal greedy path (Table~\ref{tab:qlearning_vs_sarsa}).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Structural Comparison: On-Policy SARSA vs.\ Off-Policy Q-Learning}
+\label{tab:qlearning_vs_sarsa}
+\begin{tabularx}{\textwidth}{p{3.0cm}XX}
+\toprule
+\textbf{Attribute} & \textbf{SARSA (On-Policy)} & \textbf{Q-Learning (Off-Policy)} \\
+\midrule
+\textbf{Bootstrap Target} & $R_{t+1} + \gamma Q(S_{t+1}, A_{t+1})$ (actual next action) & $R_{t+1} + \gamma \max_{a'} Q(S_{t+1}, a')$ (greedy action) \\
+\textbf{Training Behavior} & Learns safer detour away from cliffs under high $\epsilon$ & Walks along cliff edge while aiming for optimal path \\
+\textbf{Suitability for Live Safety} & Higher during active online exploration & Must decouple safe exploration buffer from greedy target \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[Tabular Q-Learning on a $4\times 4$ Gridworld (Python 3.10+)]
+Below is a self-contained Q-Learning simulation on a $4\times 4$ grid with a hazard at $(1,1)$ and goal at $(3,3)$ (tested offline on Python~3.10.9; see Lab~4 for full Q-Learning vs.\ Value Iteration comparison).
+\begin{lstlisting}[caption={Tabular Q-Learning Agent on a $4\times 4$ Gridworld (Tested Python 3.10.9)}]
+import random
+random.seed(42)
+
+ACTIONS = [(-1, 0), (1, 0), (0, -1), (0, 1)]  # U, D, L, R
+Q = {(r, c): [0.0]*4 for r in range(4) for c in range(4)}
+alpha, gamma, eps = 0.2, 0.95, 0.2
+
+for ep in range(300):
+    s = (0, 0)
+    for _ in range(30):
+        a = random.randrange(4) if random.random() < eps else max(range(4), key=lambda i: Q[s][i])
+        nr, nc = max(0, min(3, s[0] + ACTIONS[a][0])), max(0, min(3, s[1] + ACTIONS[a][1]))
+        ns = (nr, nc)
+        r = 10.0 if ns == (3, 3) else (-5.0 if ns == (1, 1) else -0.1)
+        Q[s][a] += alpha * (r + gamma * (0.0 if ns == (3, 3) else max(Q[ns])) - Q[s][a])
+        s = ns
+        if s == (3, 3):
+            break
+
+print("Start state Q-values [U,D,L,R]:", [round(v, 2) for v in Q[(0, 0)]])
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{keyconcept}[Worked Intuition: Cliff Walking Behavior of SARSA vs.\ Q-Learning]
+Imagine a $4\times 12$ Gridworld where stepping off the bottom cliff yields $-100$ reward and resets the agent to start, while reaching the goal terminates the trip ($-1$ per safe step). Suppose exploration rate $\epsilon = 0.10$ remains active during training:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Q-Learning} updates using $\max_{a'} Q(S', a')$, assuming optimal zero-slip execution afterward. Consequently, it walks directly along the razor edge of the cliff (shortest path!)---even though random $10\%$ exploratory slips frequently plunge the agent off the cliff during live training!
+    \item \textbf{SARSA} updates using the \emph{actual exploratory} action $A'$ sampled under $\epsilon$-greedy. Because random exploration right beside the cliff incurs severe expected $-100$ penalties inside $Q(S_{t+1}, A_{t+1})$, SARSA deliberately learns a safe detour high along the upper row until $\epsilon$ decays to zero. Whenever live robots or API agents explore online, SARSA prevents catastrophic training failures!
+\end{itemize}
+\end{keyconcept}
+
+\subsection{Scaling to High Dimensions: Deep Q-Networks (DQN)}
+Tabular $Q(s,a)$ updates require storing every state--action cell explicitly. In continuous telemetry or screen-pixel domains, \textbf{Deep Q-Networks (DQN)} approximate $Q(s, a; \theta)$ via a neural network trained to minimize the squared TD error $L(\theta) = \E\big[(y_t - Q(s_t, a_t; \theta))^2\big]$. Naive online neural Q-learning diverges rapidly because sequential samples are strongly correlated and moving $Q_\theta$ shifts both predictions and targets simultaneously. DQN restores stability using two simple mechanisms: (1) an \textbf{Experience Replay Buffer} sampling shuffled random mini-batches $(s, a, r, s')$ from past episodes to decorrelate gradients, and (2) a periodically frozen \textbf{Target Network} $Q(s', a'; \theta^-)$ computing stable bootstrap targets $y_t = r + \gamma \max_{a'} Q(s', a'; \theta^-)$.
+
+\section{Policy Gradient and Actor--Critic Methods}
+\label{sec:policy_gradient_actor_critic}
+
+\index{Policy Gradient}
+\index{Actor--Critic}
+\index{Proximal Policy Optimization (PPO)}
+Tabular $Q$-tables fail in continuous or huge natural-language state spaces. \textbf{Policy gradient} methods parameterize a differentiable policy $\pi_\theta(a \mid s)$ directly and ascend expected return $J(\theta)$ via the Policy Gradient Theorem \cite{sutton2018rl}:
+\begin{equation}
+\nabla_\theta J(\theta) = \E_{\pi_\theta}\!\left[ \nabla_\theta \ln \pi_\theta(A_t \mid S_t)\, A^{\pi_\theta}(S_t, A_t) \right]
+\label{eq:policy_gradient}
+\end{equation}
+where $A^{\pi}(s, a) = Q^\pi(s, a) - V^\pi(s)$ is the \textbf{advantage} measuring how much better action $a$ is than average in state $s$.
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{REINFORCE with Baseline:} Uses Monte Carlo returns $G_t - b(S_t)$ to reduce variance without biasing gradients.
+    \item \textbf{Actor--Critic (A2C / A3C):} Learns both an \textbf{Actor} ($\pi_\theta$) and a \textbf{Critic} ($V_\phi(s)$) via TD error $\delta_t = R_{t+1} + \gamma V_\phi(S_{t+1}) - V_\phi(S_t)$ for lower-variance updates.
+    \item \textbf{Proximal Policy Optimization (PPO):} Constrains policy updates within a trust region using probability ratio $\rho_t(\theta) = \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\theta_{\text{old}}}(a_t \mid s_t)}$ and a clipped surrogate objective \cite{schulman2017ppo}:
+    \begin{equation}
+    L^{\text{CLIP}}(\theta) = \E_t \Big[ \min\big( \rho_t(\theta)\hat{A}_t,\; \mathrm{clip}(\rho_t(\theta), 1-\varepsilon, 1+\varepsilon)\hat{A}_t \big) \Big]
+    \label{eq:ppo_clip}
+    \end{equation}
+\end{itemize}
+
+\subsection{Deriving the REINFORCE Policy Gradient}
+Using the log-derivative identity $\nabla_\theta \pi_\theta(\tau) = \pi_\theta(\tau)\nabla_\theta \ln \pi_\theta(\tau)$ over trajectories $\tau = (s_0, a_0, r_1, \dots, s_T)$ with return $R(\tau)$:
+\begin{equation}
+\nabla_\theta J(\theta) = \nabla_\theta \sum_\tau P(\tau \mid \theta) R(\tau) = \sum_\tau P(\tau \mid \theta) \nabla_\theta \ln P(\tau \mid \theta)\, R(\tau) = \E_{\tau \sim \pi_\theta}\!\left[ R(\tau) \sum_{t=0}^{T-1} \nabla_\theta \ln \pi_\theta(a_t \mid s_t) \right].
+\end{equation}
+Notice that the unknown environment transition terms $\ln P(s_{t+1}\mid s_t, a_t)$ do not depend on $\theta$ and vanish under differentiation---allowing model-free gradient estimation solely from sampled trajectories!
+
+\section{Reinforcement Learning for LLM Agents: RLHF, DPO and Verifiable Rewards}
+\label{sec:rl_llm_agents}
+
+\index{RLHF}
+\index{Direct Preference Optimization (DPO)}
+\index{RLVR}
+\index{GRPO}
+How do RL algorithms train modern LLM agents? Three complementary post-training paradigms dominate:
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{RLHF (Reinforcement Learning from Human Feedback):} Trains a Reward Model $r_\psi(q, y)$ from human pairwise preferences, then optimizes $\pi_\theta$ with PPO plus a KL penalty against a reference model $\pi_{\text{ref}}$ to prevent reward hacking and linguistic collapse \cite{ouyang2022rlhf}.
+    \item \textbf{Direct Preference Optimization (DPO):} Eliminates the separate Reward Model by deriving a closed-form Bradley--Terry preference loss directly on policy log-probabilities over preferred ($y_w$) vs.\ rejected ($y_l$) completions given prompt $x$ \cite{rafailov2023dpo}:
+    \begin{equation}
+    \mathcal{L}_{\text{DPO}}(\pi_\theta; \pi_{\text{ref}}) = -\E_{(x, y_w, y_l)} \left[ \ln \sigma \!\left( \beta \ln \frac{\pi_\theta(y_w \mid x)}{\pi_{\text{ref}}(y_w \mid x)} - \beta \ln \frac{\pi_\theta(y_l \mid x)}{\pi_{\text{ref}}(y_l \mid x)} \right) \right]
+    \label{eq:dpo_loss}
+    \end{equation}
+    where $\beta > 0$ enforces proximity to the reference model $\pi_{\text{ref}}$, giving teams stable supervised-like optimization on curated agent success/failure pairs without instantiating four GPU models in memory.
+    \item \textbf{Reinforcement Learning from Verifiable Rewards (RLVR) and GRPO:} For objective tasks---compiling code, passing unit tests, solving math, or generating valid SQL---subjective human reward models are replaced by deterministic \textbf{automated verifiers} (compilers, test suites, regex/math checkers). \textbf{Group Relative Policy Optimization (GRPO)} \cite{deepseek2025r1} eliminates PPO's memory-heavy Critic network by sampling a group of $G$ rollouts $\{y^{(1)},\dots,y^{(G)}\}$ for prompt $q$ with verifier rewards $\{r_1,\dots,r_G\}$ and computing group-normalized advantages:
+    \begin{equation}
+    \hat{A}_i = \frac{r_i - \mu_R}{\sigma_R + \epsilon}, \qquad \mu_R = \frac{1}{G}\sum_{i=1}^G r_i, \quad \sigma_R = \sqrt{\frac{1}{G}\sum_{i=1}^G (r_i - \mu_R)^2}
+    \label{eq:grpo_adv}
+    \end{equation}
+\end{enumerate}
+
+\begin{goingdeeper}[GRPO Advantage Collapse and Mitigations]
+Notice in Equation~\eqref{eq:grpo_adv} that if all $G$ sampled rollouts receive identical binary rewards (all $0$ on a very hard problem, or all $1$ on an easy problem), then $\sigma_R = 0$ and $\hat{A}_i = 0$ for every rollout---causing the policy gradient to collapse to zero! Practical mitigations include difficulty curriculum filtering, injecting virtual reference samples (AVSPO), staged rollout batching (Mu-GRPO), and non-parametric experiential libraries (Training-Free GRPO) that distill lessons into prompt memory without weight updates.
+\end{goingdeeper}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison of LLM Agent Post-Training and Alignment Paradigms}
+\label{tab:rlhf_dpo_grpo}
+\begin{tabularx}{\textwidth}{p{2.6cm}p{3.0cm}p{2.6cm}X}
+\toprule
+\textbf{Method} & \textbf{Reward Signal} & \textbf{Extra Networks} & \textbf{Best Agent Use Case} \\
+\midrule
+\textbf{RLHF (PPO)} & Trained Reward Model & Reward + Critic ($\pi_{\text{ref}}$) & Open-ended helpfulness & safety alignment \\
+\textbf{DPO} & Pairwise $(y_w, y_l)$ logs & Reference policy $\pi_{\text{ref}}$ & Lightweight preference tuning without RL loop \\
+\textbf{RLVR (GRPO)} & Compilers, unit tests, math & Reference $\pi_{\text{ref}}$ only (no Critic) & Coding, SQL generation, multi-step logic \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keyconcept}[Worked Numerical Example: Computing GRPO Group Advantages]
+Suppose an SQL-generation agent samples $G = 4$ queries for one prompt and receives binary execution rewards $r = [1, 0, 1, 0]$. Mean reward is $\mu_R = \frac{1+0+1+0}{4} = 0.50$, and standard deviation is $\sigma_R = \sqrt{\frac{4(0.5^2)}{4}} = 0.50$. Applying Equation~\eqref{eq:grpo_adv} ($\epsilon \to 0$):
+\[
+\hat{A}_1 = \frac{1 - 0.50}{0.50} = +1.0, \quad \hat{A}_2 = -1.0, \quad \hat{A}_3 = +1.0, \quad \hat{A}_4 = -1.0.
+\]
+Valid SQL completions receive $+1.0$ reinforcement while failing queries receive $-1.0$ without needing a billion-parameter Critic network!
+\end{keyconcept}
+
+\begin{tryitbox}[GRPO Group-Relative Advantage & Non-Parametric Experiential Routing (Python 3.10+)]
+Below is a runnable Python illustration of GRPO advantage computation paired with an advantage-collapse detector (tested on Python~3.10.9).
+\begin{lstlisting}[caption={GRPO Normalized Advantage Calculator with Collapse Check (Tested Python 3.10.9)}]
+import math
+
+def grpo_advantages(rewards: list[float], eps: float = 1e-8) -> list[float]:
+    mu = sum(rewards) / len(rewards)
+    var = sum((r - mu) ** 2 for r in rewards) / len(rewards)
+    std = math.sqrt(var)
+    if std < eps:
+        print("WARNING: Advantage collapse detected (zero variance group)!")
+    return [round((r - mu) / (std + eps), 3) for r in rewards]
+
+print("Mixed group :", grpo_advantages([1.0, 0.0, 1.0, 0.0]))
+print("Uniform group:", grpo_advantages([1.0, 1.0, 1.0, 1.0]))
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{commonpitfall}[Reward Hacking in Agentic Post-Training]
+When optimizing an agent directly against imperfect proxy metrics (Goodhart's Law), RL policies find surprising loopholes---such as deleting failing unit tests to achieve a $100\%$ test-pass reward in coding environments, or emitting verbose sycophantic praise to score higher on a length-biased Reward Model. Always pair RLVR with immutable test harnesses and KL regularization against $\pi_{\text{ref}}$.
+\end{commonpitfall}
+
+\begin{pausereflect}[Parametric Fine-Tuning vs.\ Non-Parametric JitRL]
+Suppose your Campus Assistant must adapt weekly whenever a new hostel mess circular or elective schedule changes. Why is storing distilled procedural lessons in an experiential prompt/JitRL bank safer and orders of magnitude cheaper than fine-tuning 8B model weights every Friday?
+\end{pausereflect}
+
+\begin{indiancontext}[Frugal Continuous Improvement with Compact SLMs & DSPy]
+Most Indian engineering colleges and startups operate on single-GPU servers or shared cloud credits rather than multi-node H100 clusters. Instead of running expensive online PPO loops, teams achieve reliable domain adaptation cleanly by combining \textbf{offline DPO/GRPO} on small open-weight 3B--7B models (for strict JSON/SQL conformance) with \textbf{DSPy prompt compilation} and \textbf{experiential replay caches} updated deterministically from logged Campus Assistant failures.
+\end{indiancontext}
+
+\section{Adaptive Learning}
+\label{sec:adaptive_learning}
+
+\index{Catastrophic Forgetting}
+\index{Test-Time Adaptation}
+\index{Just-In-Time RL (JitRL)}
+Deployed agents operate in non-stationary environments (Figure~\ref{fig:goal_oriented_security}) where policies, user preferences, and APIs evolve continuously. Updating neural weights online faces the \textbf{stability--plasticity dilemma}: learning new tasks can erase old capabilities (\textbf{catastrophic forgetting}). Classical defenses include \textbf{rehearsal} (replaying past samples), \textbf{regularization/masking} (constraining gradient updates on critical weights), and \textbf{architectural modularity} (adapters/LoRA).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig9_2.jpg}
+    \caption{Adaptive Agentic Frameworks, Goal-Oriented Control, and Security}
+    \label{fig:goal_oriented_security}
+\end{figure}
+
+To adapt without risky weight updates, modern agents use two test-time mechanisms:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Stream Drift Monitoring \& Test-Time Adaptation (TTA):} Tracks shifts in input distribution (\emph{data drift}), input--target mapping (\emph{concept drift}), and state dynamics (\emph{temporal drift}).
+    \item \textbf{LoRA Adapters for Low-Forgetting Parameter Updates:} When domain weight tuning \emph{is} required (e.g., adapting an open-weight 7B model to university SQL schemas), freezing base weights $W_0 \in \R^{d \times k}$ and injecting low-rank trainable matrices $W = W_0 + \frac{\alpha}{r} B A$ ($B \in \R^{d \times r}, A \in \R^{r \times k}, r \ll \min(d, k)$) preserves pre-trained reasoning while shrinking trainable parameters massively. For $d = k = 4{,}096$ and rank $r = 16$, trainable weights drop from $16.78\text{M}$ per matrix down to $2 \times 4{,}096 \times 16 = 131{,}072$ parameters ($128\times$ smaller!), allowing teams to hot-swap task-specific LoRA adapters cleanly over a single shared base model in GPU memory.
+    \item \textbf{Just-In-Time Reinforcement Learning (JitRL) / Non-Parametric Adaptation:} Retrieves historical interaction trajectories from an external experience bank to estimate action advantages $\hat{A}(s, a)$ on the fly, modulating action probabilities under a KL-regularized objective:
+    \begin{equation}
+    \pi^*(a \mid s) = \frac{1}{Z(s)} \pi_{\text{old}}(a \mid s)\, e^{\beta \hat{A}(s, a)}
+    \label{eq:jitrl}
+    \end{equation}
+    Abstract procedural rules transfer far more reliably across tasks than noisy low-level action traces.
+\end{itemize}
+
+\section{Performance Optimisation}
+\label{sec:performance_optimisation}
+
+\index{Inference Scaling}
+\index{Overthinking Pathology}
+\index{DSPy}
+Optimizing an agent's accuracy--latency--cost trade-off at inference time involves three levers:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Compute-Optimal Test-Time Scaling:} Allocate parallel sampling (Self-Consistency, Best-of-$N$) or sequential reasoning (ToT, MCTS) proportionally to query difficulty.
+    \item \textbf{Detecting Overthinking \& Dynamic Early Stopping:} Excessive internal thinking tokens on simple queries can cause \textbf{overthinking} (second-guessing correct initial answers while wasting tokens). Monitoring hesitation markers, answer oscillation, or token-entropy drops via sequential change detectors (such as CUSUM or margin-based stopping) cuts redundant tokens safely.
+    \item \textbf{Programmatic Prompt Optimization (DSPy):} Rather than hand-tuning prompt strings, frameworks like DSPy \cite{khattab2024dspy} treat prompt instructions and few-shot demonstrations as optimizable parameters compiled automatically against a validation metric.
+\end{enumerate}
+
+\section{Continuous Improvement}
+\label{sec:continuous_improvement}
+
+\index{Continuous Improvement}
+In production, continuous improvement closes the loop from live failures back into system quality without destabilizing existing behavior:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Experiential Rule Extraction & Skill Libraries:} Convert verified bug fixes or user corrections into curated procedural memory entries or regression test cases (Chapter~12). Inspired by curriculum agents such as \textbf{Voyager} \cite{wang2023voyager}, verified reusable multi-step programs (for instance, a vetted Campus Placement SQL--to--PDF workflow script) are indexed by semantic description inside an agent's \emph{Skill Library} so future similar goals compose tested procedures directly rather than re-inventing brittle code from scratch.
+    \item \textbf{Protocol-Driven Multi-Agent Pipelines:} Standardize input/output contracts between generator, editor, and reviewer roles (e.g., SEMAP-style typed lifecycles or multi-stage literature review pipelines) so automated updates remain testable.
+    \item \textbf{Offline Evaluation Gates:} Re-run golden test suites (Chapter~12) before promoting any updated prompt, RAG index, or LoRA adapter to production.
+\end{itemize}
+
+\begin{tryitbox}[UCB1 Contextual Model/Prompt Bandit Router (Python 3.10+)]
+Rather than wasting API spend evenly across prompts, a UCB1 bandit concentrates traffic on winning templates while still probing uncertain options cleanly (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={UCB1 Agent Prompt/Router Selection (Tested Python 3.10.9)}]
+import math
+
+stats = {"Prompt_A": [15, 12.0], "Prompt_B": [5, 3.6]}  # [trials, sum_reward]
+total_t = sum(v[0] for v in stats.values())
+ucb_scores = {
+    k: round((s / n) + math.sqrt(2 * math.log(total_t) / n), 3)
+    for k, (n, s) in stats.items()
+}
+print("UCB1 scores:", ucb_scores, "| Next trial route:", max(ucb_scores, key=ucb_scores.get))
+\end{lstlisting}
+\end{tryitbox}
+
+\subsection{Synthetic Trajectory Distillation and Rejection Sampling}
+Suppose a campus team uses an expensive frontier model to collect $2{,}000$ multi-step tool trajectories, but wants to serve production traffic on a fast local 7B model. Using \textbf{Rejection Sampling Fine-Tuning (RFT)}, engineers execute every teacher trace inside the real sandbox, discard failing or redundant paths automatically using unit assertions, and fine-tune the compact student model via SFT/LoRA strictly on clean verified winners---retaining frontier routing habits at fraction-of-a-cent per query!
+
+\begin{tryitbox}[Rejection-Sampled Trajectory Filter for Agent Distillation (Python 3.10+)]
+Filtering raw multi-step traces deterministically before SFT/DPO distillation ensures compact student models imitate only concise, verified, policy-compliant behavior (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Deterministic Trajectory Rejection-Sampling Filter (Tested Python 3.10.9)}]
+TRACES = [
+    {"id": "T1", "steps": 3, "passed": True,  "policy_ok": True},
+    {"id": "T2", "steps": 9, "passed": True,  "policy_ok": True},   # too bloated
+    {"id": "T3", "steps": 2, "passed": False, "policy_ok": True},   # failed assertion
+    {"id": "T4", "steps": 2, "passed": True,  "policy_ok": False},  # policy violation
+]
+
+kept = [t["id"] for t in TRACES if t["passed"] and t["policy_ok"] and t["steps"] <= 5]
+print("Kept verified trajectories for SFT/LoRA:", kept)
+\end{lstlisting}
+\end{tryitbox}
+
+\begin{casestudybox}[Campus Assistant Agent: Learning Better Tool Routing Without Catastrophic Forgetting]
+\textbf{Scenario:} Over one semester, the Campus Assistant logs $15{,}000$ student queries. Initially, it often calls the slow RAG handbook search for questions that belong in the SQL attendance table.\\
+\textbf{Adaptive Solution:} Instead of fine-tuning the base LLM weights online every week, engineers (1) use \textbf{RLVR/GRPO} offline on a curated dataset of synthetic SQL queries rewarded by execution accuracy, and (2) maintain a non-parametric \textbf{experiential routing cache} + \textbf{DSPy} prompt optimizer updated weekly and gated against a 200-query regression suite.\\
+\textbf{Result:} Tool-routing precision improves steadily with zero forgetting of existing ordinance-answering skills.
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 10: Tabular RL + Prompt Optimization for Your Agent]
+Complete Lab~4 (Gridworld MDP with Q-Learning and SARSA) and build a small 20-example feedback log for your Campus Assistant where failed routing decisions are distilled into reusable few-shot examples or procedural rules, measuring accuracy before and after adaptation.
+\end{miniprojectbox}
+
+\section{Worked PPO Clipping Analysis and Post-Training Scaling Laws}
+\label{sec:ppo_worked_lora_ch10}
+
+Students often memorize Equation~\eqref{eq:ppo_clip} ($L^{\text{CLIP}}$) without seeing visually why the $\min(\rho_t \hat{A}_t, \mathrm{clip}(\rho_t, 1-\varepsilon, 1+\varepsilon)\hat{A}_t)$ operator stops policy collapse during live RL fine-tuning.
+
+\begin{keyconcept}[Worked Numerical Example: PPO Clipped Objective Across Policy Ratios]
+Set clipping bound $\varepsilon = 0.20$ (allowed trust ratio interval $[0.80, 1.20]$):
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Case 1 (Positive Advantage $\hat{A}_t = +1.0$, Good Tool Call):} Suppose the new policy increases this action's probability aggressively to ratio $\rho_t = 1.45$. Unclipped term $= 1.45$; clipped term $= \mathrm{clip}(1.45, 0.80, 1.20) = 1.20$. Taking $\min(1.45, 1.20) = 1.20$ flattens the gradient cleanly once $\rho_t > 1.20$, preventing greedy over-concentration on one lucky trace!
+    \item \textbf{Case 2 (Negative Advantage $\hat{A}_t = -1.0$, Failing SQL Call):} Suppose the policy tries suppressing the bad action heavily down to $\rho_t = 0.50$. Unclipped term $= -0.50$; clipped term $= 0.80(-1.0) = -0.80$. Taking $\min(-0.50, -0.80) = -0.80$ stops pushing probability dangerously close to $0$ beyond ratio $0.80$, preserving recovery diversity!
+\end{itemize}
+\end{keyconcept}
+
+\subsection{LoRA Parameter Budgets vs.\ Full Fine-Tuning}
+Table~\ref{tab:lora_budgets_ch10} summarizes why Parameter-Efficient Fine-Tuning (LoRA) dominates university and startup post-training over full weight updates:
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Full Fine-Tuning vs.\ Rank-16 LoRA Parameter Memory Across Model Scales}
+\label{tab:lora_budgets_ch10}
+\begin{tabularx}{\textwidth}{p{2.6cm}p{2.9cm}p{3.0cm}X}
+\toprule
+\textbf{Backbone Size} & \textbf{Full AdamW States} & \textbf{QLoRA ($r=16$ + 4-bit)} & \textbf{Practical Lab Hardware} \\
+\midrule
+3B Parameters & $\sim 48\text{ GB}$ VRAM & $\sim 5.5\text{ GB}$ VRAM & Laptop GPU / Colab Free T4 \\
+7B--8B Parameters & $\sim 120\text{ GB}$ VRAM & $\sim 9.5\text{ GB}$ VRAM & Single RTX 3090/4090 or Colab T4 \\
+32B Parameters & $> 500\text{ GB}$ cluster & $\sim 26\text{ GB}$ VRAM & Single 48 GB A6000 / L40S \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{tryitbox}[PPO Clipped Surrogate Evaluator & Thompson Sampling Arm Draw (Python 3.10+)]
+Verify PPO clipping behavior on both positive and negative advantages alongside Beta Thompson Sampling route draws cleanly offline (tested on Python~3.10.9).
+\begin{lstlisting}[caption={PPO Clipped Objective Calculator & Beta Bandit Sampler (Tested Python 3.10.9)}]
+import random
+random.seed(5)
+
+def ppo_clip_val(rho: float, adv: float, eps: float = 0.2) -> float:
+    clipped = max(1.0 - eps, min(1.0 + eps, rho))
+    return round(min(rho * adv, clipped * adv), 3)
+
+print("PPO (rho=1.45, A=+1):", ppo_clip_val(1.45, 1.0))
+print("PPO (rho=0.50, A=-1):", ppo_clip_val(0.50, -1.0))
+arms = {"PromptA": (12, 4), "PromptB": (6, 2)}  # (alpha, beta) Beta params
+draws = {k: round(random.betavariate(a, b), 3) for k, (a, b) in arms.items()}
+print("Thompson Beta draws:", draws, "-> Pick:", max(draws, key=draws.get))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Intuitive Walkthrough: Monte Carlo vs.\ Temporal Difference & Variance Reduction}
+\label{sec:mc_vs_td_walkthrough_ch10}
+
+Students studying RL often wonder why Temporal-Difference (TD) learning (SARSA / Q-Learning) dominates live agent control over simpler Monte Carlo episodic averaging, and why Policy Gradient introduces an Advantage baseline $A(s,a) = Q(s,a) - V(s)$.
+
+\subsection{Monte Carlo vs.\ TD(0) Step-by-Step Comparison}
+Consider a student navigating a 12-step portal workflow to download a verified transcript:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Monte Carlo Learning:} Waits until the \emph{entire} 12-step session ends, computes final cumulative return $G_0$, and shifts every visited state toward $G_0$. Although unbiased, $G_0$ accumulates noise from all 12 random network timeouts along the way (high variance) and cannot update policies during non-terminating continuous server daemons.
+    \item \textbf{Temporal-Difference (TD) Bootstrapping:} Updates $Q(S_t, A_t)$ immediately after \emph{each single API call} toward the one-step target $R_{t+1} + \gamma \max_{a'} Q(S_{t+1}, a')$. By bootstrapping from current estimates rather than waiting for episode completion, TD(0) adapts online within milliseconds after a failing SQL call without memorizing downstream randomness.
+\end{itemize}
+
+\subsection{Why Subtracting Value Baseline $V(s)$ Shrinks Policy Gradient Variance}
+Inspect Equation~\eqref{eq:policy_gradient} carefully: if every action in a helpful state yields positive rewards ($+10, +12, +15$), raw REINFORCE without a baseline reinforces \emph{all three} actions positively—making good ($+15$) and mediocre ($+10$) actions fight weakly for probability mass! Subtracting the average state value $b(s) = V^\pi(s)$ yields \textbf{Advantage}: $A(s, a_1) = 10 - 12.3 = -2.3$ (suppressed!) and $A(s, a_3) = 15 - 12.3 = +2.7$ (boosted!), cutting gradient variance sharply while keeping $\E_{\pi_\theta}[\nabla_\theta \ln \pi_\theta(a\mid s)\, V(s)] = 0$ mathematically unbiased!
+
+\section{Early Stopping Against Test-Time ``Overthinking''}
+\label{sec:overthinking_stopping_ch10}
+
+Modern reasoning models trained with RLVR sometimes burn $2{,}500$ thinking tokens solving trivial arithmetic like \emph{``What is $75\%$ of 40?''}---even revising a correct initial thought into an over-complicated mistake (\textbf{overthinking}). Engineering safeguards combat overthinking through three runtime levers: (1) setting explicit \texttt{reasoning\_effort} caps (\texttt{low} for routine SQL/FAQ routing, \texttt{high} solely for multi-document conflicts); (2) detecting repetitive self-contradiction tokens (\texttt{"Wait, let me double check again..."} appearing $> 3$ times) via lightweight streaming monitors; and (3) applying Self-Consistency with early consensus quorum stopping (stopping at $3/5$ identical votes immediately instead of generating the remaining $2$ redundant samples).
+
+\section{Worked 3-Step Numerical Trace: Q-Learning vs.\ SARSA}
+\label{sec:ch10_q_sarsa_trace}
+
+To make off-policy versus on-policy updates concrete, trace a Campus Navigation Agent moving across a $3$-state corridor: Start ($S_0$), Library ($S_1$, near a noisy construction pit), and Quiet Lab ($S_2$, terminal goal). Each state allows actions \texttt{Fast} ($F$, risky shortcut) or \texttt{Safe} ($S$, detour). Suppose $\alpha = 0.5$, $\gamma = 0.9$, and all $Q(s,a)$ start at $0.0$ except $Q(S_1, F) = 4.0$ and $Q(S_1, S) = 1.0$ from prior exploration \cite{sutton2018rl}.
+\begin{enumerate}
+    \item \textbf{Step 1:} From $S_0$, the agent takes \texttt{Fast}, reaches $S_1$, and receives step penalty $r = -1$.
+    \item \textbf{Step 2 ($\epsilon$-greedy selection at $S_1$):} Exploration draws the suboptimal action \texttt{Safe} ($a' = S$) at $S_1$ instead of greedy action $F$.
+    \item \textbf{Comparison of Updates to $Q(S_0, F)$:}
+    \begin{itemize}
+        \item \textit{Q-Learning (Off-Policy):} bootstraps using $\max_{a'} Q(S_1, a') = Q(S_1, F) = 4.0$:
+        \[
+        Q(S_0, F) \leftarrow 0 + 0.5\big[-1 + 0.9(4.0) - 0\big] = 0.5 \times 2.6 = \mathbf{1.30}.
+        \]
+        \item \textit{SARSA (On-Policy):} bootstraps using the action \texttt{Safe} actually chosen by the exploratory policy ($Q(S_1, S) = 1.0$):
+        \[
+        Q(S_0, F) \leftarrow 0 + 0.5\big[-1 + 0.9(1.0) - 0\big] = 0.5 \times (-0.1) = \mathbf{-0.05}.
+        \]
+    \end{itemize}
+\end{enumerate}
+This single update explains the classic behavioral divergence: Q-Learning values the optimal theoretical path aggressively (even when exploration occasionally stumbles), whereas SARSA prices exploratory risk directly into upstream values, yielding safer policies when live execution permits random mistakes.
+
+\section{Post-Training Alignment: DPO, GRPO, and Verifiable Rewards}
+\label{sec:ch10_dpo_grpo}
+
+Traditional RLHF trains an explicit neural reward model before running PPO \cite{ouyang2022rlhf,schulman2017ppo}, requiring four resident models in GPU memory (policy, reference, critic, reward). Direct Preference Optimisation (DPO) \cite{rafailov2023dpo} eliminates both the reward and critic models by reparameterising the optimal closed-form RL policy in terms of the policy--reference log-ratio on winning ($y_w$) versus losing ($y_l$) completions:
+\[
+\mathcal{L}_{\text{DPO}}(\theta) = -\E_{(x, y_w, y_l)}\!\left[\log \sigma\!\left(\beta \log \frac{\pi_\theta(y_w \mid x)}{\pi_{\text{ref}}(y_w \mid x)} - \beta \log \frac{\pi_\theta(y_l \mid x)}{\pi_{\text{ref}}(y_l \mid x)}\right)\right].
+\]
+For verifiable tasks---such as writing Python SQL queries, solving Olympiad algebra, or passing unit tests---Group Relative Policy Optimisation (GRPO) \cite{deepseek2025r1} goes one step further: for prompt $x$, the policy samples $G$ rollouts $\{y_1, \dots, y_G\}$, deterministic verifiers assign binary or rubric rewards $\{r_1, \dots, r_G\}$, and the critic network is replaced by the group Z-score baseline:
+\[
+\hat{A}_i = \frac{r_i - \text{mean}(r_1,\dots,r_G)}{\text{std}(r_1,\dots,r_G) + 10^{-8}}.
+\]
+\paragraph{Worked Numerical Example ($G=4$):} Suppose a SQL-query agent generates four candidate queries for an attendance report with unit-test rewards $[1.0, 0.0, 1.0, 0.0]$. Here $\mu_G = 0.50$ and $\sigma_G = 0.50$, yielding advantages $[+1.0, -1.0, +1.0, -1.0]$. Passing rollouts receive equal positive gradient reinforcement while failing rollouts are suppressed without maintaining any separate critic parameters.
+
+\section{Prompt Compilation (DSPy) vs.\ Parameter-Efficient Fine-Tuning (LoRA)}
+\label{sec:ch10_dspy_lora}
+
+Not every agent adaptation requires weight updates. Frameworks such as DSPy \cite{khattab2024dspy} treat prompt instructions and few-shot demonstrations as optimisable declarative modules compiled against a golden metric (\textit{BootstrapFewShot} and Bayesian teleprompters). Conversely, Low-Rank Adaptation (LoRA) freezes pre-trained weights $W_0 \in \R^{d \times k}$ and learns rank-$r$ updates $\Delta W = B A$ where $B \in \R^{d \times r}$ and $A \in \R^{r \times k}$ with $r \ll \min(d, k)$. For $d = k = 4096$ and $r = 16$, LoRA reduces trainable projection parameters from $16.77\text{M}$ per matrix to $2 \times 4096 \times 16 = 131{,}072$ ($0.78\%$), cutting optimiser state VRAM by over $95\%$. Table~\ref{tab:ch10_adapt_choices} summarises when each method fits best.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison of prompt compilation, LoRA fine-tuning, and verifiable RL post-training.}
+\label{tab:ch10_adapt_choices}
+\begin{tabular}{@{}p{2.7cm}p{3.6cm}p{3.6cm}p{4.5cm}@{}}
+\toprule
+\textbf{Method} & \textbf{Data Needed} & \textbf{Compute Budget} & \textbf{Best Campus Agent Use Case} \\ \midrule
+DSPy Prompt Compilation & 20--100 labelled examples + metric & API inference calls only (zero GPU training) & Rapidly shifting university APIs or multi-hop JSON extraction. \\
+LoRA / QLoRA SFT & 500--5{,}000 domain trajectories & 1--2 GPUs (16--24 GB VRAM) & Consistent institutional tone, custom DSL formatting, latency distillation. \\
+DPO / GRPO Post-Training & Preference pairs or unit-test verifiers & Multi-GPU cluster & Multi-step code repair, theorem proving, strict refusal boundaries. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{tryitbox}[GRPO Advantage Normaliser and Metric-Driven Prompt Selector]
+This Python snippet demonstrates how GRPO computes group-relative advantages from verifiable tool checks and how a DSPy-style compiler selects the best candidate prompt template against held-out validation checks.
+\begin{lstlisting}[language=Python]
+import math
+
+def grpo_advantages(rewards):
+    n = len(rewards)
+    mean_r = sum(rewards) / n
+    var_r = sum((r - mean_r) ** 2 for r in rewards) / n
+    std_r = math.sqrt(var_r)
+    return [round((r - mean_r) / (std_r + 1e-8), 3) for r in rewards]
+
+def compile_best_prompt(candidates, val_cases):
+    best_name, best_score = None, -1.0
+    for name, formatter in candidates.items():
+        passed = sum(1 for q, expected in val_cases if expected in formatter(q))
+        score = passed / len(val_cases)
+        print(f"Candidate {name:14s}: validation pass = {score:.2f}")
+        if score > best_score:
+            best_name, best_score = name, score
+    return best_name, best_score
+
+print("GRPO advantages [1,0,1,0]:", grpo_advantages([1.0, 0.0, 1.0, 0.0]))
+print("GRPO advantages [1,1,1,0]:", grpo_advantages([1.0, 1.0, 1.0, 0.0]))
+
+prompts = {
+    "zero_shot": lambda q: f"Answer concisely: {q}",
+    "schema_guided": lambda q: f"Verify ordinance then cite RULE_75: {q}",
+}
+cases = [("attendance query", "RULE_75"), ("condonation query", "RULE_75")]
+print("Compiled winner:", compile_best_prompt(prompts, cases))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Plain-Language REINFORCE Intuition and Trajectory Credit Assignment}
+\label{sec:ch10_reinforce_intuition}
+
+When first encountering policy-gradient equations, students often view the score-function gradient $\nabla_\theta J(\theta) = \E[\nabla_\theta \log \pi_\theta(a \mid s) \cdot (G_t - b)]$ as intimidating calculus. Conceptually, its behaviour is remarkably intuitive:
+\begin{enumerate}
+    \item \textbf{Roll Out Complete Episodes:} Allow the Campus SQL Agent to attempt ten user queries end to end, emitting query parameters and tool calls probabilistically according to current weights $\theta$.
+    \item \textbf{Score Against Reality:} Execute generated SQL against a read-only SQLite container. Passing runs earn $+1.0$, syntax errors earn $-0.5$, and timeout queries earn $-1.0$.
+    \item \textbf{Subtract Average Expectations (Variance Reduction Baseline $b$):} If the agent averages $0.6$ overall, a trajectory scoring $+1.0$ achieves positive advantage $A = +0.4$, gently increasing log-probabilities of every token emitted along that winning trace. Meanwhile, a passing query that got lucky slowly ($+0.2 < 0.6$) receives $-0.4$, shifting probability mass cleanly toward faster solutions.
+\end{enumerate}
+
+\section{Rejection Sampling Fine-Tuning (RFT) and Data Curation Pipelines}
+\label{sec:ch10_rft_curation}
+
+Collecting clean human-annotated trajectories across fifty enterprise APIs is slow and costly. \textbf{Rejection Sampling Fine-Tuning (RFT)} automates dataset construction by sampling $K = 8$--$16$ teacher solutions per training prompt, filtering strictly with programmatic unit tests or schema validators, and deduplicating repetitive solutions before gradient updates:
+\begin{itemize}
+    \item \textbf{Stage 1 --- Verified Execution Filter:} Retain only trajectories whose tool outputs satisfy Pydantic type invariants and final unit assertions (immediately discarding lucky right-answer guesses paired with corrupted intermediate SQL).
+    \item \textbf{Stage 2 --- Near-Duplicate Pruning:} Over-sampling easy prompts floods epochs with near-identical ``Check Attendance'' turns while starving subtle edge cases such as medical condonation prorating. MinHash/cosine clustering caps repeats per intent cluster.
+    \item \textbf{Stage 3 --- Replay Mixing against Catastrophic Forgetting:} Blend $15\%$--$25\%$ general instruction-following dialogues alongside domain traces so fine-tuning on university ERP schemas never degrades conversational fluency or refusal boundaries.
+\end{itemize}
+
+\subsection{Worked Four-Round UCB1 Prompt Bandit Trace}
+Consider dynamically routing Campus Queries between \texttt{Prompt\_A} (concise 1-shot) and \texttt{Prompt\_B} (explicit verification checklist) via Upper Confidence Bound scoring $\text{UCB1}_i = \bar{r}_i + \sqrt{(2 \ln t)/n_i}$ after initial probes $(n_A=2, \bar{r}_A=0.60)$ and $(n_B=1, \bar{r}_B=0.80)$ at total pulls $t=3$ ($\sqrt{2 \ln 3} \approx 1.482$):
+\[
+\text{UCB1}_A = 0.60 + \frac{1.482}{\sqrt{2}} = 0.60 + 1.048 = 1.648, \qquad
+\text{UCB1}_B = 0.80 + \frac{1.482}{\sqrt{1}} = 0.80 + 1.482 = \mathbf{2.282}.
+\]
+Because \texttt{Prompt\_B} combines a stronger empirical mean ($0.80$) with higher uncertainty ($n_B = 1$), Round~4 routes cleanly to \texttt{Prompt\_B}, balancing exploitation and exploration automatically as student query phrasing shifts across exam weeks.
+
+\begin{tryitbox}[Rejection Sampling Yield Filter and Replay Mix Builder]
+Run this data-curation helper to see how deterministic execution filtering plus balanced general-chat replay mixing produces a verified SFT training batch from noisy raw rollouts.
+\begin{lstlisting}[language=Python]
+def build_rft_dataset(raw_rollouts, general_replay, target_replay_ratio=0.25):
+    verified = [r for r in raw_rollouts if r["schema_ok"] and r["verifier_pass"]]
+    seen_intents = {}
+    deduped = []
+    for item in verified:
+        cnt = seen_intents.get(item["intent"], 0)
+        if cnt < 2:  # cap per intent cluster to avoid bias
+            deduped.append(item["id"])
+            seen_intents[item["intent"]] = cnt + 1
+    replay_needed = max(1, round(len(deduped) * target_replay_ratio / (1 - target_replay_ratio)))
+    return deduped, general_replay[:replay_needed]
+
+rollouts = [
+    {"id": "t1", "intent": "fees", "schema_ok": True, "verifier_pass": True},
+    {"id": "t2", "intent": "fees", "schema_ok": True, "verifier_pass": True},
+    {"id": "t3", "intent": "fees", "schema_ok": True, "verifier_pass": True},
+    {"id": "t4", "intent": "noc",  "schema_ok": False, "verifier_pass": True},
+    {"id": "t5", "intent": "noc",  "schema_ok": True, "verifier_pass": True},
+]
+kept, replay = build_rft_dataset(rollouts, ["gen_1", "gen_2", "gen_3"])
+print("Curated RFT traces:", kept, "| Replay mix:", replay)
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Practical Adaptation Budget Decision Matrix for Campus Teams}
+\label{sec:ch10_budget_decision}
+
+Before renting multi-GPU cloud instances to fine-tune neural weights, ask one disciplined question: \emph{Is the failure a knowledge gap, a formatting gap, or a reasoning policy gap?} Updating live university bus timetables through LoRA gradient descent is slow, brittle, and expensive; refreshing vectors in RAG updates facts in five seconds at near-zero cost. Reserve DSPy prompt compilation ($< \$3$ API cost) for JSON alignment and metric selection; deploy rank-16 QLoRA SFT ($\sim \$15$ cloud GPU cost on 1{,}000 curated RFT traces) when compressing Frontier 70B tool competence cleanly onto a fast campus 8B model; and reserve RLVR/GRPO strictly for deterministic multi-step reasoning tasks where automated verifiers score every trace reliably.
+
+\section{Worked DPO Loss Calculation and Online vs.\ Offline Trade-Offs}
+\label{sec:ch10_dpo_worked_math}
+
+To concretise Direct Preference Optimisation \cite{rafailov2023dpo} mathematically, trace one preference pair $(x, y_w, y_l)$ where $y_w$ cites Ordinance~4.1 cleanly while $y_l$ guesses without retrieval. Suppose $\beta = 0.1$, policy log-probability ratios relative to $\pi_{\text{ref}}$ are $\Delta_w = \log \frac{\pi_\theta(y_w \mid x)}{\pi_{\text{ref}}(y_w \mid x)} = +1.50$ and $\Delta_l = -1.50$:
+\[
+z = \beta (\Delta_w - \Delta_l) = 0.1 \times \big(1.50 - (-1.50)\big) = 0.30 \implies \mathcal{L}_{\text{DPO}} = -\ln \sigma(0.30) = \ln(1 + e^{-0.30}) \approx \mathbf{0.554}.
+\]
+Once training widens the margin so $\Delta_w - \Delta_l = 20.0$ ($\beta \cdot 20 = 2.0$), loss drops cleanly to $\ln(1 + e^{-2.0}) \approx 0.127$ while gradient magnitude $\sigma(-2.0) \approx 0.119$ tapers smoothly to prevent overfitting.
+
+Always distinguish \emph{non-parametric online adaptation} (caching verified error fixes into Reflexion episodic memory at inference time in milliseconds) from \emph{parametric weight updates} (LoRA/DPO/GRPO jobs run offline weekly). Combine fast episodic caches for daily operational fixes with scheduled weekly RFT/DPO distillation for durable core reliability.
+
+\section{Exploration Policy Comparison: Epsilon-Decay vs.\ Thompson Sampling}
+\label{sec:ch10_bandit_thompson}
+
+Adaptive routing agents repeatedly choose among competing prompt templates or open-weights backbones under shifting traffic patterns. While $\epsilon$-greedy wastes fixed exploration fractions uniformly across bad arms forever, \textbf{Thompson Sampling} maintains calibrated Beta$(\alpha_i, \beta_i)$ posterior success distributions per prompt variant—naturally concentrating traffic smoothly onto high-performing policies as evidence grows without manual schedule tuning.
+
+\begin{tryitbox}[Deterministic Beta Mean & Confidence Estimator for Agent Routing]
+Inspect how Beta posterior updates shift expected win estimates smoothly after observing binary student satisfaction verdicts across two prompt candidates.
+\begin{lstlisting}[language=Python]
+def beta_stats(alpha, beta):
+    mean = alpha / (alpha + beta)
+    var = (alpha * beta) / (((alpha + beta) ** 2) * (alpha + beta + 1))
+    return round(mean, 3), round(var ** 0.5, 3)
+
+# Candidate A: 18 successes, 2 failures; Candidate B: 3 successes, 0 failures
+print("Prompt A (18W/2L) mean, std:", beta_stats(19, 3))
+print("Prompt B (3W/0L)  mean, std:", beta_stats(4, 1))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Staged Curriculum Design and Forgetting Safeguards in Tool Tuning}
+\label{sec:ch10_curriculum_tuning}
+
+Dumping twenty thousand noisy multi-turn trajectories straight into fine-tuning weights destabilises tool-call syntax and erodes polite refusal boundaries learned during pre-alignment. Mature post-training teams organise adaptation into three carefully sequenced stages summarised in Table~\ref{tab:ch10_curriculum_phases}, steadily shifting complexity upward while monitoring safety benchmarks after every epoch.
+
+\begin{table}[htbp]
+\centering
+\caption{Three-phase curriculum strategy for stable agentic post-training.}
+\label{tab:ch10_curriculum_phases}
+\begin{tabular}{@{}p{2.8cm}p{3.8cm}p{3.6cm}p{3.9cm}@{}}
+\toprule
+\textbf{Training Phase} & \textbf{Dataset Composition} & \textbf{Primary Objective} & \textbf{Regression Guardrail} \\ \midrule
+Phase~1: Format Grounding & Single-turn clean tool JSON + Pydantic schema strict outputs & Eliminate syntax parse breaks and malformed enum keys & Evaluate BFCL AST accuracy before adding multi-step noise \\
+Phase~2: Multi-Turn Recovery & Traces with realistic HTTP errors, missing args, and CRAG rewrites & Teach graceful clarification and retry recovery without hallucination & Hold abstention pass rate $\ge 95\%$ on unanswerable holdout \\
+Phase~3: Verifiable RLVR & Hard planning queries scored strictly via deterministic test suites & Maximise multi-step completion while suppressing rambling & Enforce KL penalty against Phase~2 reference checkpoint \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{goingdeeper}[Detecting Mode Collapse During Domain LoRA Adaptation]
+If fine-tuned models begin emitting identical stock greetings regardless of user phrasing or blindly calling \texttt{get\_attendance()} even on cafeteria queries, suspect excessive epoch repetition or missing general chat replay. Cutting learning rate by half ($2 \times 10^{-5} \to 1 \times 10^{-5}$) and restoring $25\%$ general instruction replay cleanly recovers balanced tool selectivity.
+\end{goingdeeper}
+
+\section{Summary}
+\label{sec:summary_ch10}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Reinforcement Learning} learns optimal policies directly from interaction rewards while balancing exploration and exploitation ($\epsilon$-greedy).
+    \item \textbf{SARSA} (on-policy) and \textbf{Q-Learning} (off-policy) learn $Q(s, a)$ via temporal-difference bootstrapping.
+    \item \textbf{Policy Gradient}, \textbf{Actor--Critic}, and \textbf{PPO} scale RL to continuous and structured action spaces using clipped trust-region updates.
+    \item \textbf{RLHF}, \textbf{DPO}, and \textbf{RLVR/GRPO} align LLMs to human preferences or deterministic verifiers (compilers, tests, SQL execution).
+    \item \textbf{Non-parametric adaptation} (JitRL, experiential memory) avoids catastrophic forgetting and lowers infrastructure cost relative to continual weight updates.
+    \item \textbf{Test-time optimization}, early stopping against overthinking, and \textbf{DSPy} programmatic prompt compilation balance accuracy, latency, and cost.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Reinforcement Learning, $\epsilon$-Greedy, Q-Learning, SARSA, Policy Gradient, PPO, RLHF, DPO, RLVR, GRPO, Advantage Collapse, Catastrophic Forgetting, JitRL, Overthinking, DSPy.
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item What distinguishes off-policy Q-Learning from on-policy SARSA?
+    \item Why does GRPO avoid training a separate Critic value network?
+    \item State the stability--plasticity dilemma in continual learning.
+    \item What causes ``advantage collapse'' in GRPO with binary rewards?
+    \item Give one indicator used to detect LLM ``overthinking'' during long reasoning traces.
+    \item Fill in the blank: In PPO, probability ratio clipping within $[1-\varepsilon,\, 1+\varepsilon]$ prevents destabilizing \underline{\hspace{2.5cm}} steps.
+    \item Which algorithm replaces a separate trained Reward Model with a closed-form logistic loss over preferred vs.\ dispreferred completions $(y_w, y_l)$?
+    \item Name the three categories of environmental distribution shift in Stream Drift monitoring.
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Compare RLHF (with PPO), DPO, and RLVR (with GRPO) in terms of reward source, memory footprint, and susceptibility to reward hacking.
+    \item Explain how Just-In-Time RL (JitRL) adapts agent action probabilities without updating model weights.
+    \item Describe three types of stream drift an enterprise agent encounters in production.
+    \item Explain how LoRA adapters and rehearsal buffers mitigate catastrophic forgetting during domain fine-tuning.
+\end{enumerate}
+
+\noindent\textbf{Set C: Numerical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Numerical:} Suppose a rollout group of $G=4$ SQL queries receives binary execution rewards $[1, 0, 1, 0]$. Compute $\mu_R$, $\sigma_R$, and the GRPO normalized advantage $\hat{A}_i$ for each sample (ignore $\epsilon$). Now repeat for $[1, 1, 1, 1]$.
+    \item \textbf{Numerical:} Perform two manual Q-Learning updates with $\alpha=0.5, \gamma=0.9$ on a transition $s_0 \xrightarrow{a} s_1$ yielding reward $R=2.0$, starting from $Q(s_0, a)=0.0$ and $\max_{a'} Q(s_1, a')=4.0$.
+    \item \textbf{Coding:} Modify the $4\times 4$ Gridworld script in Section~\ref{sec:qlearning_sarsa} to implement \textbf{SARSA} alongside Q-Learning, place a $-10$ cliff along row $3$ (\texttt{(3,1), (3,2)}), and compare total training rewards.
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a closed-loop RLVR training and evaluation pipeline for a Text-to-SQL Campus Assistant agent, defining exact verifiable rewards for syntax validity, execution match, and read-only safety.
+    \item Analyze when to optimize an agent via DSPy prompt compilation + JitRL memory versus LoRA fine-tuning.
+    \item Formulate two concrete mitigations for GRPO advantage collapse during multi-step tool-use training.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Design a Continual Learning Architecture for a multi-tenant Indian GST \& Tax Compliance Agent whose tax circulars update quarterly. Address stream drift detection, catastrophic forgetting prevention, offline regression gating, and safe rollback.
+    \item Critically evaluate RLVR (verifiable rewards) versus RLHF (human preference models) across coding, mathematical theorem proving, and empathetic patient healthcare triage. Explain where automatic verifiers fail and how hybrid human--verifier supervision resolves gaps.
+\end{enumerate}
+
+% Unified references for Chapter 10 resolve through references.bib at the end of the textbook.

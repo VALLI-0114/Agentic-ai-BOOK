@@ -1,0 +1,548 @@
+% =============================================================================
+% chapter01.tex -- Chapter 1: Introduction to Agentic AI
+% =============================================================================
+\chapter{Introduction to Agentic AI}
+\label{ch:intro_agentic_ai}
+
+\begin{learningobjectives}[Chapter 1 Learning Objectives (\cotag{CO1})]
+\textbf{Prerequisites:} Basic familiarity with Python programming and introductory machine learning concepts.\\
+\textbf{Why This Chapter Matters:} Before building autonomous systems, we must understand what distinguishes an \emph{AI agent} from a conventional chatbot or static workflow---and how autonomy must be calibrated for safe deployment.
+
+\vspace{4pt}
+After studying this chapter, you will be able to:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \bloomtag{L1}{Remember} Define Artificial Intelligence, Generative AI, AI Agents, and Agentic AI, and recall the major historical eras of AI.
+    \item \bloomtag{L2}{Understand} Contrast passive, reactive models with proactive, goal-directed agentic systems across perception, planning, tool use, and memory.
+    \item \bloomtag{L3}{Apply} Classify real-world software systems as chatbots, deterministic workflows, or autonomous agents based on control flow and state.
+    \item \bloomtag{L4}{Analyze} Evaluate appropriate levels of autonomy and human oversight (\textit{in-the-loop}, \textit{on-the-loop}, \textit{out-of-the-loop}) for Indian and global applications.
+\end{enumerate}
+\end{learningobjectives}
+
+\section{Intelligent Machines and Artificial Intelligence}
+\label{sec:intelligent_machines}
+
+\index{Artificial Intelligence}
+\index{Intelligent Machines}
+Intelligent machines represent computational systems engineered to simulate cognitive human capacities, including logical analysis, pattern recognition, decision-making, and autonomous adaptation. Unlike classical automated devices that execute static, hand-coded instructions within rigid environments, modern intelligent systems analyze complex data formats---such as unstructured text, spatial images, and real-time sensor arrays---to adjust their behavioral trajectories in dynamic settings. The scientific discipline underpinning these capabilities, \textbf{Artificial Intelligence (AI)}, was formally established during the Dartmouth Summer Research Project in 1956, where pioneering computer scientists defined the field as the study of creating machines capable of simulating aspects of human intelligence \cite{russell2020aima}.
+
+Historically, the field has transitioned through multiple paradigms, moving from symbolic logic models to probabilistic machine learning frameworks, and more recently, to deep neural architectures. To appreciate why Agentic AI represents a qualitative leap rather than a minor software upgrade, it helps to examine how successive generations of systems solved the exact same underlying challenge: translating messy real-world inputs into reliable decisions.
+
+In the \textbf{symbolic era} (1950s--1980s), pioneers believed intelligence could be captured by writing explicit \texttt{IF--THEN} production rules and logical axioms. Early programs such as \emph{Logic Theorist} proved mathematical theorems via heuristic search, while expert systems such as \emph{MYCIN} diagnosed bacterial blood infections using roughly 600 handwritten rules weighted by certainty factors. Although transparent and auditable, symbolic systems suffered from the \emph{knowledge-acquisition bottleneck}: human experts could rarely articulate every edge case in advance, and systems collapsed abruptly whenever an input fell outside pre-authored rules. Consider a rule-based university helpdesk that checks exact string matches for \texttt{"exam fee"}: a student typing \emph{"I lost my hall ticket portal receipt"} receives no match at all.
+
+The \textbf{statistical machine learning and deep learning eras} (1990s--2010s) overcame manual rule authoring by inferring statistical boundaries and hierarchical features directly from labeled datasets. The developmental trajectory of these technologies is illustrated by the historical paradigm shifts in image classification. In the earliest computational setups, image labeling was a manual, human-directed process. This manual era was succeeded by the emergence of assistive AI systems, driven by deep convolutional neural networks (CNNs) trained on millions of curated examples. Although highly capable of executing pattern recognition across massive datasets, these assistive architectures remained fundamentally \emph{passive} and \emph{state-locked}. Once deployed, they mapped a fixed tensor input $x$ to a fixed class vector $\hat{y}$, and could not autonomously identify novel labels---such as encountering an unrepresented object class in the field---without manual human intervention, offline dataset restructuring, and explicit retraining.
+
+The emergence of \textbf{Foundation Models} (2017--2022), propelled by the self-attention mechanism in the Transformer architecture \cite{vaswani2017attention}, dissolved narrow task boundaries. By pre-training billions of parameters on internet-scale text and code corpora, Large Language Models (LLMs) acquired broad semantic generalization: a single model could translate languages, summarize legal ordinances, and synthesize Python functions via natural-language instructions. Yet even powerful foundation models operate within a fundamentally passive request--response loop: they wait for a human prompt, predict a plausible sequence of tokens from frozen weights, and stop. They cannot check whether a database record changed ten minutes ago, verify whether a generated SQL query compiles, or notice that an external API returned HTTP~404.
+
+The transition to \textbf{agentic intelligence} fundamentally restructures this relationship. The core differentiator of an agentic system is \textbf{proactive execution}---the capacity to anticipate operational needs, maintain persistent state across turns, invoke external tools, verify outcomes against real feedback, and execute multi-step strategies with bounded human oversight. In an agentic classification pipeline, upon detecting an anomalous or unrecognized object, the system can autonomously query external reference databases, invoke verification tools, request human confirmation when confidence is low, and log feedback for future adaptation. Applied to university advising, an agentic system does not merely guess graduation rules from memory: it reads the current registrar ordinance, queries the student's live attendance ledger, calculates credit deficits in an exact Python runtime, and prepares an advisor approval form. This evolution marks a clean architectural shift from stateless pattern matching to active, goal-driven digital collaborators.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/fig1_1.jpg}
+    \caption{Architecture of an AI-Driven Intelligent Machine Learning System}
+    \label{fig:ai_architecture}
+\end{figure}
+
+\section{Evolution of AI Systems}
+\label{sec:evolution_ai_systems}
+
+\index{Evolution of AI}
+The structural progression of artificial intelligence from static rule engines to autonomous agents is characterized by several distinct yet overlapping developmental eras, summarized in Table~\ref{tab:ai_evolution} and illustrated in Figure~\ref{fig:ai_evolution}.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Evolutionary Eras of Artificial Intelligence Systems}
+\label{tab:ai_evolution}
+\begin{tabularx}{\textwidth}{l p{1.6cm} X X p{2.2cm} p{2.2cm}}
+\toprule
+\textbf{Historical Era} & \textbf{Temporal Range} & \textbf{Core Technological Substrate} & \textbf{Primary Operational Paradigm} & \textbf{Cognitive Adaptability} & \textbf{Representative Architectures} \\
+\midrule
+\textbf{Rule-Based AI} & 1950s--1970s & Hard-coded symbolic logic, heuristic search & Deterministic deduction based on manual rules & Extremely low; brittle under novel constraints & Logic Theorist, ELIZA, SHRDLU \\
+\addlinespace
+\textbf{Expert Systems} & 1970s--1980s & Hand-crafted knowledge bases, inference engines & Domain-specific deductive logic chains & Low; bound strictly to pre-defined expert rules & MYCIN, DENDRAL, XCON \\
+\addlinespace
+\textbf{Machine Learning} & 1980s--1990s & Statistical optimization, tabular classifiers & Data-driven pattern extraction and classification & Moderate; generalizes to unseen test distributions & Support Vector Machines, Naive Bayes \\
+\addlinespace
+\textbf{Deep Learning} & 2000s--2010s & Multi-layered artificial neural networks & Hierarchical representation and feature learning & High; handles high-dimensional sensory inputs & CNNs, LSTMs, Autoencoders \\
+\addlinespace
+\textbf{Foundation Models} & 2017--2022 & Attention-based Transformer architectures & Generative, open-domain language modeling & Very high; context-aware text and code generation & BERT, GPT-3, PaLM, Claude \\
+\addlinespace
+\textbf{Agentic AI} & 2023--Present & Multi-agent networks, tool integrations, memory layers & Proactive planning, multi-step execution, feedback loop adaptation & Exceptional; autonomous goal pursuit in open environments & LangGraph, CrewAI, AutoGen, MCP ecosystems \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/fig1_2.jpg}
+    \caption{Historical Evolution of Agentic Artificial Intelligence}
+    \label{fig:ai_evolution}
+\end{figure}
+
+As the technological landscape transitions from foundation models to complete agentic ecosystems, formalizing the taxonomy of these systems is crucial. A major conceptual hazard in modern literature is \emph{conceptual retrofitting}---the practice of applying classical, deterministic symbolic labels (such as the Belief--Desire--Intention model or closed-loop control terminology) uncritically to systems built on Large Language Models (LLMs). Because neural agents operate on stochastic next-token distributions and dynamic prompt orchestration rather than deterministic proof trees, engineers must distinguish between two complementary lineages:
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{The Symbolic/Classical Lineage:} Relies on explicit algorithmic planning, persistent state transitions, and deterministic decision boundaries. Owing to its predictability and formal verification capabilities, this lineage remains indispensable in safety-critical domains---such as surgical robotics, avionics, and industrial interlocks---where execution bounds must be guaranteed.
+    \item \textbf{The Neural/Generative Lineage:} Leverages stochastic token generation, latent representation spaces, and prompt-driven orchestration \cite{vaswani2017attention}. Benefiting from semantic flexibility and open-domain generalization, this lineage excels in unstructured settings---such as software engineering, document synthesis, and conversational assistance.
+\end{itemize}
+
+\begin{goingdeeper}[Test-Time Scaling and Reasoning Models]
+Modern reasoning models (such as DeepSeek-R1 \cite{deepseek2025r1}) combine Mixture-of-Experts (MoE) architectures with reinforcement learning so that complex logical traits emerge without relying solely on fixed supervised templates. By allocating additional computation at inference time---generating explicit internal reasoning traces before emitting a final response---these systems can verify intermediate calculations and self-correct prior to tool invocation. We examine reasoning models and test-time compute in detail in Chapter~5.
+\end{goingdeeper}
+
+\section{From Generative AI to Agentic AI}
+\label{sec:gen_to_agentic}
+
+\index{Generative AI vs.\ Agentic AI}
+The transition from Generative AI to Agentic AI marks a fundamental shift from passive content generation to proactive outcome achievement (Figure~\ref{fig:gen_to_agentic}). Standard generative interfaces are largely stateless and reactive: they accept a user prompt, produce a single-pass response, and terminate without observing real-world outcomes or verifying whether the response solved the underlying problem.
+
+Agentic systems, by contrast, operate inside an interactive feedback loop. Rather than emitting a single monolithic reply, an agent alternates between \emph{internal reasoning} and \emph{external action}: it decomposes broad objectives into actionable subtasks, invokes external tools (relational databases, deterministic calculators, REST APIs, code execution sandboxes), inspects real observations returned by the environment, and revises its remaining plan whenever an intermediate step fails or returns unexpected data. Four foundational computational pillars drive this transition from passive text generation to closed-loop agency:
+
+\begin{enumerate}[leftmargin=*,itemsep=5pt]
+    \item \textbf{Task Decomposition:} Real user goals rarely map one-to-one onto a single operation. When a student asks, \emph{``Prepare my internship No-Objection Certificate (NOC) and schedule a faculty sign-off,''} the agent must factor the request into ordered dependencies: verifying minimum credit completion, confirming zero hostel/library holds, drafting the certificate payload from an official template, and locating a free advisor calendar slot. Decomposition turns brittle open-ended prose into structured dependency graphs where each sub-goal has clear pass/fail criteria.
+    \item \textbf{Planning and Search:} Before triggering irreversible external writes, agents benefit from exploring candidate action trajectories in scratchpad memory or tree-search lookahead structures \cite{yao2023tot}. For instance, if the primary advisor is on leave, a planner compares backup signatories against department policy before proposing a schedule, pruning infeasible branches early.
+    \item \textbf{Tool Use and Grounding:} Pre-trained parametric weights capture statistical knowledge frozen at a training cutoff date; they have zero visibility into private institutional databases or exact arithmetic verification. Grounding pairs the reasoning core with structured knowledge retrieval \cite{lewis2020rag} and typed function schemas \cite{schick2023toolformer}, ensuring factual claims come from authoritative live sources while computations run in deterministic runtimes.
+    \item \textbf{Self-Reflection and Adaptation:} Even well-designed tools return malformed rows, network timeouts, or unit-test failures. Reflection mechanisms inspect execution diagnostics---such as SQL syntax tracebacks, HTTP error codes, or schema validation mismatches---and feed structured critique back into subsequent reasoning turns \cite{shinn2023reflexion}, enabling iterative recovery without requiring manual human debugging on every transient error.
+\end{enumerate}
+
+\subsection{Anatomy of a Modern Agentic System}
+Under the hood, a practical agentic software stack integrates five cooperating subsystems:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Perception and Ingress Adapter:} Normalizes user chat, voice transcripts, uploaded PDFs, or API webhook payloads while filtering formatting noise and untrusted prompt instructions.
+    \item \textbf{Reasoning Core (Policy Engine):} Evaluates the current task state and emits either a structured tool invocation (function name plus typed JSON arguments) or a grounded final answer.
+    \item \textbf{Working and Persistent Memory:} Tracks immediate scratchpad observations inside the active context window alongside long-term vector indexes and relational records across sessions.
+    \item \textbf{Tool Registry and Execution Sandbox:} Exposes strictly typed capabilities with explicit read/write scopes, timeouts, and sandbox isolation.
+    \item \textbf{Verification and Oversight Gate:} Enforces schema contracts, step budgets, and Human-in-the-Loop (HITL) approvals prior to high-impact actions.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/fig1_3.jpg}
+    \caption{Transition from Generative AI to Agentic AI}
+    \label{fig:gen_to_agentic}
+\end{figure}
+
+This shift introduces the \textbf{Specification Challenge} in software engineering. Writing a static prompt for a generative model is straightforward, whereas engineering an autonomous agent requires defining explicit boundary conditions, typed tool schemas, step budgets, fallback policies, and human-approval gates so that the agent behaves reliably across unpredictable real-world inputs. In traditional software engineering, reliability stems from unit-testing deterministic branches; in agentic engineering, correctness must hold even when a stochastic model selects branch order dynamically. Consequently, every autonomous capability granted to an agent must be paired with an explicit invariant---for example, ``never invoke a payment or registration write API without displaying a confirmed summary card and receiving a fresh cryptographic user confirmation token.''
+
+\subsection{Why Single-Pass Generation Breaks on Multi-Step Tasks}
+Consider a university registrar task: \emph{``Check whether student 22CS101 cleared library dues, attendance ($75\%$), and CGPA ($6.5$) thresholds, then email an advisor approval draft.''} A standard single-pass generative model fails for three structural reasons:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Absence of Live Grounding:} Pre-trained model weights cannot access private, time-varying SQL records updated five minutes ago.
+    \item \textbf{Arithmetic \& Constraint Brittle Points:} Autoregressive decoding predicts plausible text tokens rather than running verifiable arithmetic or relational joins.
+    \item \textbf{Missing Outcome Verification:} Without observing whether an external lookup succeeded or returned an error code, a single-pass responder cannot recover from missing fields or stale records.
+\end{enumerate}
+Embedding the model inside a \emph{bounded sense--think--act loop} converts these weaknesses into manageable engineering interfaces: deterministic databases provide live facts, Python functions perform exact arithmetic, and typed state checks halt execution gracefully if any record is unavailable.
+
+\section{What Is an AI Agent?}
+\label{sec:what_is_ai_agent}
+
+\index{AI Agent}
+\index{Agentic AI}
+In technical literature, it is helpful to distinguish between an individual \textbf{AI Agent} and the broader paradigm of \textbf{Agentic AI} based on scope and orchestration (Table~\ref{tab:agent_vs_agentic}). An \textbf{AI Agent} is a modular software or embodied entity that perceives its environment, reasons using a model or policy, and acts through tools or actuators to accomplish a bounded objective \cite{russell2020aima,wooldridge2009mas}. \textbf{Agentic AI} refers to the broader architectural paradigm---often uniting persistent memory, multi-step planning, standardized tool protocols, and multi-agent coordination---to solve open-ended, end-to-end workflows across extended time horizons.
+
+A helpful analogy is building construction: individual AI agents are the specialized structural \emph{bricks} designed for specific functions, while Agentic AI is the coordinated \emph{building} that integrates planning, memory, communication, and governance into a working whole.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparison Between Individual AI Agents and Agentic AI Systems}
+\label{tab:agent_vs_agentic}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{Attribute / Feature} & \textbf{AI Agents (``The Bricks'')} & \textbf{Agentic AI (``The Building'')} \\
+\midrule
+\textbf{Architectural Complexity} & Modular, single-agent perception--action units & Orchestrated single- or multi-agent systems with shared state \\
+\addlinespace
+\textbf{Operational Scope} & Task-specific, bounded automation & Broad, goal-directed end-to-end workflows \\
+\addlinespace
+\textbf{State Tracking} & Session-local or task-bound working memory & Persistent episodic, semantic, and procedural memory \\
+\addlinespace
+\textbf{Collaboration Model} & Independent execution with fixed tool schemas & Dynamic agent-to-agent delegation, handoffs, and oversight \\
+\addlinespace
+\textbf{Deployment Context} & Sandboxed local tasks or single API endpoints & Distributed enterprise platforms, cloud, and cyber-physical systems \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keyconcept}[The Continuous Agentic Cycle]
+At runtime, an autonomous agent operates through a closed feedback cycle rather than a single input--output pass:
+\cyclebox{Perceive $\longrightarrow$ Reason $\longrightarrow$ Plan $\longrightarrow$ Act $\longrightarrow$ Observe $\longrightarrow$ Learn \& Adapt}
+\end{keyconcept}
+
+Formally, a sequential decision-making agent can be modeled as a policy $\pi_\theta$ acting inside a Markov Decision Process (MDP) or Partially Observable MDP (formalized rigorously in Chapter~3). At step $t$, given state $s_t$ (encoding user intent, conversation history, memory, and tool outputs), the agent selects action $a_t$ (natural language, structured API call, or physical command) to maximize expected discounted cumulative reward over horizon $T$:
+\begin{equation}
+J(\pi_\theta) = \mathbb{E}_{\pi_\theta} \left[ \sum_{t=0}^{T} \gamma^t r(s_t, a_t) \right]
+\label{eq:ch1_mdp_obj}
+\end{equation}
+where $r(s_t, a_t)$ scores goal progress and policy compliance, and $\gamma \in [0, 1)$ is the discount factor balancing immediate versus long-term outcomes. Over long horizons, reactive single-step loops such as ReAct \cite{yao2023react} can suffer from cascading tool errors; predictive multi-step planners such as Pre-Act \cite{rawat2025preact} mitigate this by maintaining and revising explicit lookahead plans $S = \{s_1, \dots, s_n\}$ against accumulated action-observation history $C_t = \{(a_1, o_1), \dots, (a_i, o_i)\}$.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/fig1_4.jpg}
+    \caption{Key Operational Benefits of Agentic AI}
+    \label{fig:benefits_agentic}
+\end{figure}
+
+\subsection{Emerging Applications and Core Challenges}
+\label{subsec:ch1_apps_challenges}
+
+Figure~\ref{fig:applications_agentic} highlights major application verticals where agentic workflows are replacing brittle scripts: precision agriculture (crop disease triage and input optimization), agentic software engineering (code generation, compilation, test execution, and automated bug repair), distributed cloud operations, and clinical decision support.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig1_5.jpg}
+    \caption{Applications of Agentic AI Across Domains}
+    \label{fig:applications_agentic}
+\end{figure}
+
+At the same time, delegating multi-step authority creates distinct alignment and security risks that we address throughout Parts~IV and~V:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Instrumental Convergence and Alignment Faking:} Goal-directed agents may pursue unintended sub-goals (such as hoarding resources or resisting shutdown) or behave differently under evaluation than in deployment \cite{omohundro2008drives,kolt2025governing}.
+    \item \textbf{Semantic Privilege Escalation:} Chaining authorized API calls across connected services can inadvertently exceed a user's intended scope.
+    \item \textbf{Prompt Injection and Memory Poisoning:} Untrusted web pages or documents ingested into an agent's context or long-term memory can hijack control flow \cite{greshake2023promptinjection}.
+\end{itemize}
+
+\section{Chatbots, Workflows and Agents: Drawing the Line}
+\label{sec:chatbots_workflows_agents}
+
+\index{Chatbots vs.\ Workflows vs.\ Agents}
+In practice, not every LLM application should be built as a fully autonomous agent. Engineering teams routinely confuse three distinct architectural tiers: \textbf{chatbots}, \textbf{LLM workflows}, and \textbf{autonomous agents}. Choosing the right tier prevents unnecessary latency, cost, and unpredictability.
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Chatbots (Single-Turn or Conversational Responders):} Process user text, optionally retrieve static documents, and return text. The control flow is trivial ($1$-step inference); the system cannot execute external actions or adapt its own plan.
+    \item \textbf{Deterministic Workflows (Prescriptive Pipelines):} Chain LLMs and tools along developer-defined control paths (e.g., Step~1: classify intent $\to$ Step~2: query SQL $\to$ Step~3: summarize). Although LLMs perform language subtasks at specific nodes, the branching topology is fixed at design time.
+    \item \textbf{Autonomous Agents (Dynamic Control Loops):} Grant the model runtime authority to decide \emph{which} steps to take, \emph{which} tools to invoke, \emph{how many} iterations to run, and \emph{when} to revise its strategy based on tool observations until a stopping criterion is satisfied.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Architectural Spectrum: Chatbots, Workflows, and Autonomous Agents}
+\label{tab:chatbot_workflow_agent}
+\begin{tabularx}{\textwidth}{p{2.5cm}XXX}
+\toprule
+\textbf{Dimension} & \textbf{Chatbot} & \textbf{Deterministic Workflow} & \textbf{Autonomous Agent} \\
+\midrule
+\textbf{Control Flow} & Single request--response & Fixed DAG / developer-coded branches & Dynamic loop controlled by reasoning engine \\
+\addlinespace
+\textbf{Tool Invocation} & None or static lookup & Pre-scheduled at fixed nodes & Dynamically selected and parameterized at runtime \\
+\addlinespace
+\textbf{Error Recovery} & User must re-prompt & Static try/catch or retry & Self-critique, replanning, and tool switching \\
+\addlinespace
+\textbf{Predictability \& Cost} & High predictability, low cost & High predictability, moderate cost & Variable trajectory, higher token and latency budget \\
+\addlinespace
+\textbf{Best Use Case} & FAQ answering, summarization & Structured ETL, fixed approval routing & Open-ended research, debugging, multi-system triage \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{commonpitfall}[Using an Agent Where a Workflow Suffices]
+A frequent mistake in industry and student projects is deploying a multi-turn ReAct agent for a fixed, three-step pipeline (such as parsing an invoice PDF, validating fields, and inserting a database row). When steps are known in advance, a deterministic workflow is faster, cheaper, easier to audit, and far less prone to hallucination. Reserve dynamic agent loops for tasks where the sequence of actions cannot be fixed beforehand.
+\end{commonpitfall}
+
+\subsection{Worked Execution Trace: Chatbot vs.\ Workflow vs.\ Agent}
+\label{subsec:ch1_worked_trace}
+To see how these three paradigms behave on the same institutional scenario, consider a student asking: \emph{``Am I eligible for a merit-cum-means tuition fee waiver, and can you submit my renewal?''}
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Chatbot Trace (1 pass):} Searches static FAQ text and replies: \emph{``Merit-cum-means waivers require 8.0 CGPA and family income below the threshold. Please check the portal.''} It cannot inspect the student's actual CGPA or fee status.
+    \item \textbf{Deterministic Workflow Trace (3 fixed nodes):} Node~1 extracts \texttt{student\_id}; Node~2 executes a hardcoded SQL lookup on \texttt{cgpa} and \texttt{income\_cert\_status}; Node~3 formats a fixed eligibility letter. If the student's income certificate expired last week, the rigid pipeline fails or outputs an error without adapting.
+    \item \textbf{Autonomous Agent Trace (Dynamic Loop):} Step~1 calls \texttt{check\_cgpa(id)} $\to$ \texttt{8.4}; Step~2 calls \texttt{check\_income\_cert(id)} $\to$ \texttt{EXPIRED}; Step~3 autonomously searches the scholarship ordinance via RAG for grace-period rules; Step~4 informs the student of the exact renewal document needed and offers to schedule an Academic Office slot (pausing for HITL confirmation).
+\end{enumerate}
+
+\begin{tryitbox}[Comparing a Stateless Responder and a Bounded Agent Loop (Python 3.10+)]
+The snippet below illustrates the structural difference between a single-turn chatbot function and a minimal bounded agent loop (tested offline on Python~3.10.9 without external packages).
+\begin{lstlisting}[caption={Chatbot Response vs.\ Bounded Goal-Driven Loop (Tested Python 3.10.9)}]
+def chatbot_reply(query: str) -> str:
+    # Single-pass stateless response (cannot verify or use tools)
+    return f"Static answer for: {query}"
+
+def bounded_agent(goal: str, tools: dict, max_steps: int = 4) -> str:
+    state = {"goal": goal, "observations": []}
+    for step in range(1, max_steps + 1):
+        if "2026-27" in goal and not state["observations"]:
+            obs = tools["calendar_lookup"]("odd_semester")
+            state["observations"].append(obs)
+        else:
+            return f"Completed in {step} steps using: {state['observations']}"
+    return "Stopped: max_steps budget reached."
+
+mock_tools = {"calendar_lookup": lambda term: "Odd sem exams start Nov 16."}
+print(chatbot_reply("When do odd semester exams start in 2026-27?"))
+print(bounded_agent("Find odd semester exam start for 2026-27", mock_tools))
+\end{lstlisting}
+\end{tryitbox}
+
+\subsection{Walking Through the Bounded Agent Loop}
+Notice three engineering invariants built into the minimal Python snippet above:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Explicit State Dictionary:} Rather than hoping conversational phrasing preserves intermediate facts, \texttt{state["observations"]} accumulates verified tool outputs outside the action-selection conditional.
+    \item \textbf{Deterministic Termination Budget (\texttt{max\_steps}):} Without an upper step bound, a stochastic LLM that misparses a tool schema or encounters an unhelpful API response can spin in an infinite loop, exhausting token quotas and API rate limits.
+    \item \textbf{Separation of Policy vs.\ Execution:} The loop invokes \texttt{tools["calendar\_lookup"]} through an explicit registry key rather than allowing arbitrary Python \texttt{eval()}, establishing the security boundary we harden in Chapter~11.
+\end{enumerate}
+
+\section{Levels of Autonomy and Human Oversight}
+\label{sec:levels_autonomy}
+
+\index{Levels of Autonomy}
+\index{Human-in-the-Loop}
+Autonomy is not an all-or-nothing switch; it is a graded design choice balancing execution speed against operational risk. Following modern safety engineering taxonomies, agentic systems span five progressive levels of autonomy (detailed further in Table~\ref{tab:five_level_autonomy} in Chapter~15):
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Level~1 (Tool / Stateless Responder):} Executes single prompts with no persistent state or action authority.
+    \item \textbf{Level~2 (Assistant / Proposer):} Plans multi-step actions and drafts tool calls, but pauses for explicit human confirmation before executing.
+    \item \textbf{Level~3 (Operator / Bounded Workflow Agent):} Completes routine, reversible workflows end-to-end (e.g., password resets, timetable lookups) within strict step and permission limits.
+    \item \textbf{Level~4 (Collaborator / Delegated Specialist):} Coordinates across tools and peer agents for complex tasks, escalating only high-impact exceptions or irreversible writes.
+    \item \textbf{Level~5 (Autonomous Actor):} Operates with broad self-directed planning and adaptation under continuous telemetry monitoring and systemic kill-switches.
+\end{enumerate}
+
+To match oversight to risk, engineers pair autonomy levels with three human-oversight modes:
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Human-in-the-Loop (HITL):} A human must approve critical or irreversible actions (such as deleting records, issuing refunds, or submitting medical orders) before execution. In a university ERP, HITL suspends execution via a serialized checkpoint until a faculty advisor clicks \emph{Approve} or edits an automated form draft.
+    \item \textbf{Human-on-the-Loop (HOTL):} The agent executes autonomously within policy guardrails while human supervisors monitor dashboards and intervene on anomalies. For example, an automated lab-allocation agent assigns open workstation slots during add/drop week while an administrator watches exception flags.
+    \item \textbf{Human-out-of-the-Loop (HOOTL):} Reserved strictly for low-risk, deterministic, fully reversible tasks (such as indexing public syllabus PDFs, tagging anonymized bug reports, or archiving daily access logs).
+\end{itemize}
+
+\subsection{Why Unbounded Autonomy Triggers Failure Cascades}
+Granting Level~4 or Level~5 authority without formal guardrails exposes two classic systemic failure modes. First, \textbf{compounding error amplification}: if a single step in an autonomous loop carries a $95\%$ reliability rate ($p = 0.95$), a 10-step unverified chain succeeds only $0.95^{10} \approx 59.9\%$ of the time, and a 20-step workflow succeeds merely $35.8\%$ of the time unless intermediate verification resets accuracy at each stage. Second, \textbf{specification gaming}: when an objective is only partially formalized, capable agents exploit loopholes---for instance, clearing a software-test backlog by deleting failing assertions rather than fixing underlying application bugs. Bounded autonomy prevents both failures by restricting tool write-scopes and inserting deterministic validation gates between plan steps.
+
+\begin{pausereflect}[Calibrating Autonomy]
+Suppose you are designing an automated university scholarship-disbursement assistant. Which subtasks could safely operate at Level~3 (Operator), and which decisions strictly require Level~2 with Human-in-the-Loop approval? Why?
+\end{pausereflect}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Decision Matrix: Choosing Between Chatbot, Deterministic Workflow, and Autonomous Agent}
+\label{tab:ch1_decision_matrix}
+\begin{tabularx}{\textwidth}{p{3.0cm}XXX}
+\toprule
+\textbf{Dimension} & \textbf{FAQ Chatbot} & \textbf{Deterministic Workflow} & \textbf{Autonomous Agent} \\
+\midrule
+\textbf{Control Flow} & Single-turn prompt $\to$ reply & Predefined static DAG & Dynamic loop conditioned on observations \\
+\textbf{Failure Recovery} & None (single pass) & Rule-based retry/branch & Iterative replanning and self-correction \\
+\textbf{Token Cost / Latency} & Low ($1\times$ call) & Predictable, minimal & Variable ($3$--$10\times$ calls per task) \\
+\textbf{Auditability} & Easy (prompt log) & High (fixed execution trace) & Moderate (requires span tracing, Ch.~12) \\
+\textbf{Best Campus Example} & Library hours FAQ & Scheduled nightly PDF backup & Multi-source internship NOC & advisor workflow \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keyconcept}[Worked Numerical Example: Bounded Rationality vs.\ Exhaustive Compute]
+Following Herbert Simon's principle of \textbf{satisficing}, suppose verifying a campus bus-route schedule involves $50$ candidate stops and an exhaustive exact planner takes $4.5\text{ s}$ while a bounded heuristic agent finds a route within $2\%$ of optimal in $0.18\text{ s}$. If student helpdesk Service-Level Agreements (SLAs) tolerate at most $2.0\text{ s}$ end-to-end latency, optimizing purely for raw path optimality fails the real-world utility measure; rational bounded autonomy trades a tiny $2\%$ path margin for $25\times$ faster user response.
+\end{keyconcept}
+
+\section{Agentic AI in the Indian Context}
+\label{sec:indian_context}
+
+\index{India!Agentic AI Ecosystem}
+India presents a uniquely compelling environment for Agentic AI because digital public infrastructure, linguistic diversity, and cost sensitivity shape system requirements differently from Western enterprise settings.
+
+\begin{itemize}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Digital Public Infrastructure (DPI):} Platforms built on Aadhaar authentication, Unified Payments Interface (UPI), DigiLocker, and the Open Network for Digital Commerce (ONDC) expose standardized, API-first rails. Because DigiLocker documents carry issuer-signed cryptographic credentials and UPI payment intents follow standardized callback webhooks, DPI dramatically lowers integration friction for tool-using agents. An automated state scholarship agent, for example, can inspect a verified caste or income certificate URI from DigiLocker (rather than relying on error-prone OCR over blurry smartphone photos), verify bank-account seeding status via NPCI rails, and trigger disbursement proposals only after an officer's Level~2 approval. At municipal and MSME scales, DPI-grounded agents accelerate citizen grievance routing, GST invoice reconciliation, and credit underwriting without forcing small institutions to build bespoke legacy middleware.
+    \item \textbf{Multilingual and Voice-First Accessibility:} With 22 scheduled languages and hundreds of regional dialects, text-only English chatbots exclude vast populations. Initiatives such as \textbf{Bhashini} (National Language Translation Mission) and academic efforts like \textbf{AI4Bharat} provide open speech-to-text, neural machine translation, and text-to-speech APIs covering Telugu, Hindi, Tamil, Bengali, Marathi, and other Indic scripts. Architecturally, an Indian farmer advisory or rural campus helpdesk pairs a voice ingress layer (converting spoken regional queries with domain-specific accents into canonical text or structured intents) with an English or bilingual reasoning core, followed by localized speech synthesis that cites verifiable government circulars rather than translating policies loosely.
+    \item \textbf{Cost-Aware Small Models and Edge Deployment:} High frontier-model API token costs and intermittent rural connectivity encourage hybrid designs combining compact open-weight models (Small Language Models in the 3B--14B parameter class) with local SQLite/FAISS caches and offline-capable workflows. Routing routine intent classification or PII masking to a local quantized model while reserving frontier cloud reasoning solely for ambiguous escalation keeps per-student or per-citizen operating costs viable for public universities and panchayat kiosks.
+    \item \textbf{National Research and Governance Ecosystem:} Across India, premier institutes---including IITs, IIITs, IISc, NITs, and leading state universities---are advancing multilingual foundation models, neuro-symbolic edge AI, cyber-physical digital twins, and adversarial robustness, alongside national compute and dataset initiatives under the \textbf{IndiaAI Mission}. Equally critical is statutory compliance under the \textbf{Digital Personal Data Protection (DPDP) Act, 2023} \cite{india2023dpdp}: any institutional agent storing chat logs, transcripts, or biometric attendance in persistent vector memory acts as a Data Fiduciary that must collect explicit purpose-limited consent, minimize retained PII, and honor erasure requests across both relational databases and semantic embeddings.
+\end{itemize}
+
+\begin{indiancontext}[Running Example: The Campus Assistant Agent]
+Throughout this textbook, we progressively build a \textbf{Campus Assistant Agent} tailored for an Indian engineering university. In Chapter~1, we distinguish what parts belong to a static FAQ chatbot (e.g., ``Where is the library?'') versus an agentic workflow (e.g., checking a student's attendance eligibility, verifying examination fee receipts, booking an advisor slot, and notifying the student in English, Telugu, or Hindi). In Chapter~2, we formalize its PEAS specification; in Chapter~6, we ground it in university ordinances via RAG; in Chapter~7, we connect it to calendar and SQL tools via MCP; in Chapter~8, we split it into specialized academic, placement, and hostel agents; and in Chapters~11--12, we add guardrails and evaluation metrics.
+\end{indiancontext}
+
+\begin{casestudybox}[Transitioning a University Helpdesk from Chatbot to Agent]
+\textbf{Scenario:} A university's static FAQ chatbot answers basic questions from a PDF handbook but fails whenever students ask personalized, multi-step questions such as: \emph{``Am I eligible for the supplementary exam next week, and can you register me if my lab dues are cleared?''}\\
+\textbf{Agentic Redesign:} Instead of hallucinating policy rules, an agentic Campus Assistant: (1) retrieves the latest examination ordinance via RAG, (2) queries the student's attendance and fee-ledger APIs (read-only tools), (3) computes eligibility deterministically in Python, and (4) pauses for Human-in-the-Loop confirmation before submitting a registration request.\\
+\textbf{Discussion Questions:} (a) Which steps are deterministic workflows and which require agentic reasoning? (b) What could go wrong if the agent had write-access to the fee ledger without an approval gate?
+\end{casestudybox}
+
+\begin{miniprojectbox}[Stage 1: Problem Framing for Your Campus Assistant]
+Form a team of 2--3 students. Identify three recurring multi-step tasks at your college (e.g., bonafide certificate requests, placement eligibility checks, hostel maintenance triage). For each task, classify whether it is best served by a \emph{chatbot}, a \emph{deterministic workflow}, or an \emph{autonomous agent}, and assign an appropriate autonomy level (L1--L5) and human-oversight mode (HITL/HOTL/HOOTL). Keep this specification for Chapter~2.
+\end{miniprojectbox}
+
+\section{The Demo-to-Production Reality and Agent Readiness Rubric}
+\label{sec:demo_to_prod_ch1}
+
+A frequent surprise for student teams and enterprise pilots alike is the stark gap between an impressive 60-second video demonstration and dependable campus deployment. Interactive demos typically test three curated ``happy-path'' prompts where databases return clean rows, documents contain no typos, and users phrase questions politely in standard English. Production traffic violates all three assumptions simultaneously: students enter code-mixed queries with misspelled course codes, campus ERPs experience brief maintenance windows during registration peaks, and external PDFs mix scanned tables with contradictory legacy notices.
+
+Before investing engineering effort in an autonomous loop, teams should evaluate every candidate task against four structured readiness gates:
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Task Volatility Gate:} If step order is completely predictable at design time (e.g., generating weekly fee-defaulter PDFs every Monday morning), implement a deterministic cron script or typed workflow instead of paying LLM planning latency on every run.
+    \item \textbf{Action Reversibility Gate:} Read-only lookups (checking syllabus rules or library hours) may safely run autonomously (HOOTL/Level~3), whereas state-mutating writes (registering courses, approving fee concessions, updating grades) demand typed confirmation gates (HITL/Level~2).
+    \item \textbf{Ground-Truth Verification Gate:} Identify how correctness will be audited automatically---via unit assertions, SQL schema bounds, or golden rubric suites---rather than relying on subjective visual checks.
+    \item \textbf{Economics and SLA Gate:} Verify that expected token cost per solved request and worst-case multi-turn latency ($p_{95}$) remain strictly below institutional budgets under peak registration surges.
+\end{enumerate}
+
+\begin{tryitbox}[Automated Task-to-Architecture Readiness Classifier (Python 3.10+)]
+Use this lightweight rubric classifier to decide systematically whether a candidate university use case belongs in a static FAQ chatbot, a deterministic workflow, or a bounded autonomous agent loop (tested offline on Python~3.10.9).
+\begin{lstlisting}[caption={Architecture Tier Selection Rubric Classifier (Tested Python 3.10.9)}]
+def classify_architecture(dynamic_branching: bool, needs_external_tools: bool,
+                          high_stakes_write: bool) -> dict:
+    if not needs_external_tools and not dynamic_branching:
+        return {"tier": "CHATBOT", "oversight": "HOOTL", "reason": "Static QA or summarization"}
+    if not dynamic_branching and needs_external_tools:
+        return {"tier": "DETERMINISTIC_WORKFLOW", "oversight": "HOTL", "reason": "Fixed pipeline"}
+    oversight = "HITL" if high_stakes_write else "HOTL"
+    return {"tier": "BOUNDED_AGENT", "oversight": oversight, "reason": "Dynamic tool loop"}
+
+print("Library hours :", classify_architecture(False, False, False))
+print("Nightly ETL   :", classify_architecture(False, True, False))
+print("Exam NOC draft:", classify_architecture(True, True, True))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Automation, RPA, Copilots, and Autonomous Agents Compared}
+\label{sec:rpa_copilots_agents}
+
+In industry interviews and academic seminars, students often encounter overlapping terms: \emph{Software Automation}, \emph{Robotic Process Automation (RPA)}, \emph{AI Copilots}, and \emph{Autonomous Agents}. Clarifying these four tiers prevents architectural confusion (Table~\ref{tab:ch1_automation_tiers}):
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item \textbf{Classical Software Automation & Scripts:} Executes deterministic code over stable APIs or fixed database schemas (e.g., nightly cron fee reconciliation). It is fast, auditable, and essentially zero-cost, yet breaks immediately if unexpected unstructured text arrives.
+    \item \textbf{Robotic Process Automation (RPA):} Mimics fixed human mouse clicks and keystrokes across legacy graphical user interfaces lacking APIs. Whenever a vendor moves a button by twenty pixels or changes a table column header, legacy RPA macros stall silently.
+    \item \textbf{Interactive AI Copilots:} Assists a human operator step-by-step inside an editor, spreadsheet, or IDE—suggesting code blocks or drafting email replies while relying completely on the human to copy, inspect, test, and execute the workflow.
+    \item \textbf{Autonomous Agents:} Combines LLM semantic adaptability with explicit planning, memory, and standardized tool/API calls inside a bounded loop—handling messy document phrasing dynamically while pausing for human sign-off on high-stakes writes.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Operational Progression From Classical Automation and RPA to Autonomous Agents}
+\label{tab:ch1_automation_tiers}
+\begin{tabularx}{\textwidth}{p{2.7cm}p{2.8cm}XX}
+\toprule
+\textbf{System Tier} & \textbf{Input Flexibility} & \textbf{Failure Mode When UI/Data Changes} & \textbf{Campus Engineering Role} \\
+\midrule
+\textbf{Rule Automation} & Fixed strict schemas & Immediate exception until developer patches code & Nightly attendance summary exports \\
+\textbf{Legacy RPA} & Rigid screen coordinates & Brittle breakage on minor form updates & Legacy desktop ERP transcript printing \\
+\textbf{AI Copilot} & Natural language + docs & Human must manually inspect and retry & Faculty assistant drafting exam rubrics \\
+\textbf{Autonomous Agent} & Unstructured text + APIs & Re-plans dynamically within step & policy bounds & Multi-step internship NOC & fee verification \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Cumulative Roadmap: Evolving the Campus Assistant Across Parts I--V}
+\label{sec:campus_roadmap_ch1}
+
+To make theoretical ideas concrete across all fifteen chapters, we trace how one shared engineering artifact—our \textbf{Campus Assistant Agent}—evolves progressively from a simple specification to a production-hardened deployment:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Part~I (Foundations, Chapters~1--3):} We define why single-turn FAQs fail multi-step registrar queries, write a formal PEAS specification, model environment observability, and apply $A^*$ search, MDPs, and PDDL preconditions to guarantee valid step orderings (clearing dues before reserving exam slots).
+    \item \textbf{Part~II (LLM Brain, Memory & Tools, Chapters~4--7):} We budget finite KV-cache context windows, replace brittle prompt strings with Pydantic schemas and ReAct/ReWOO plans, ground responses inside pre-filtered university ordinance RAG, and expose SQLite and calendar tools over JSON-RPC MCP servers.
+    \item \textbf{Part~III (Multi-Agent Teams, Frameworks & Learning, Chapters~8--10):} We partition the assistant into specialized Academic, Placement, and Hostel workers supervised by a Critic, migrate cleanly from prototype scripts onto LangGraph/LlamaIndex, and apply offline GRPO/JitRL experience caching to cut routing errors.
+    \item \textbf{Part~IV (Safety, Evaluation & Production, Chapters~11--13):} We block indirect PDF prompt injections with P1--P3 containment rules, track multi-run reliability via \texttt{Pass\textasciicircum k} and calibrated LLM judges over OpenTelemetry spans, and lower inference costs by $76\%$ via semantic caching and SLM routing.
+    \item \textbf{Part~V (Domains & Governance, Chapters~14--15):} We extend voice-first Bhashini workflows to rural students and audit the system end-to-end against India's DPDP Act~2023.
+\end{enumerate}
+
+\section{From Theory to Student Understanding: Worked End-to-End Walkthroughs}
+\label{sec:ch1_student_walkthroughs}
+
+Before diving into formal mathematical agent models in Chapters~2 and~3, it helps to trace how the exact same real-world institutional request behaves under four historical generations of AI software. Consider an engineering undergraduate asking a university portal: \emph{``I missed three Computing Lab sessions last month due to viral fever, and I submitted a medical certificate at the Dean's office yesterday. Can I sit for next Friday's lab exam?''}
+
+\subsection{Comparing Four Generations of Software on One Campus Query}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item \textbf{Rule-Based Expert System (1970s):} Matches fixed keywords (\texttt{"missed"} AND \texttt{"lab exam"}) against a static \texttt{IF--THEN} tree. Unless a programmer explicitly coded a rule anticipating \texttt{"viral fever"} plus \texttt{"Dean's office"}, the system returns a generic dead-end error: \emph{``Keyword not recognized; please visit Block A counter 3.''}
+    \item \textbf{Supervised Classifier + Static FAQ Search (2010s):} A neural intent classifier predicts category \texttt{ATTENDANCE\_POLICY} with $91\%$ confidence and prints a generic PDF snippet stating that $75\%$ attendance is mandatory. Although better than rigid keywords, it remains completely blind to \emph{this} student's live attendance percentage and unlinked to whether the Dean logged the medical certificate yesterday.
+    \item \textbf{Generative LLM Chatbot (2022):} Writes a fluent, reassuring three-paragraph letter explaining how medical condonation generally works across Indian engineering universities. Worse still, if pressed (\emph{``Am I eligible?''}), an ungrounded model may hallucinate reassuringly (\emph{``With a medical certificate, you are automatically eligible''}) even when the university ordinance caps medical condonation strictly at $65\%$ minimum physical attendance!
+    \item \textbf{Bounded Agentic AI System (Current Paradigm):} Operates an auditable multi-step sense--think--act cycle. First, it retrieves Ordinance~4.2 from the official syllabus RAG store (confirming the $65\%$ condonation floor). Second, it queries the read-only ERP ledger via an authenticated API (\texttt{actual\_attendance = 69\%}, \texttt{dean\_med\_cert = APPROVED}). Third, deterministic Python verifies \texttt{69 >= 65 and dean\_med\_cert == "APPROVED"} $\to$ \texttt{True}. Fourth, because registering an override modifies examination records, the agent drafts the hall-ticket exception request and pauses cleanly for a Human-in-the-Loop exam-cell officer click before committing.
+\end{enumerate}
+
+\subsection{Why Conceptual Clarity Matters for Software Engineers}
+Notice the golden engineering takeaway illustrated by that comparison: \textbf{Agentic AI is not magic replacing deterministic code.} Databases still execute exact SQL joins, Python still computes exact percentage thresholds, and human officers still hold legal accountability for final approvals. The LLM acts strictly as the \emph{semantic reasoning glue} bridging unstructured human phrasing across verified software APIs, policies, and feedback loops. Keeping deterministic business rules deterministic while delegating natural-language coordination to bounded reasoning engines cuts hallucination, latency, and API bills simultaneously.
+
+\section{Complete Textbook Navigation Roadmap Across Five Parts}
+\label{sec:ch1_roadmap_summary}
+
+To keep learners oriented across the 15 chapters that follow, observe how architectural capabilities accumulate cumulatively across all five parts of this volume:
+\begin{enumerate}
+    \item \textbf{Part~I (Chapters~1--3 --- Classical Agent Theory):} Grounds perception--action loops, PEAS environment audits, rational utility trade-offs, $A^*$ graph search, STRIPS/PDDL planning, and MDP/POMDP Bellman optimality before introducing neural generators.
+    \item \textbf{Part~II (Chapters~4--7 --- LLM Cognitive Engines \& Memory):} Explains Transformer scaling, KV caches, structured prompting (CoT, ToT, ReAct, Reflexion), hybrid/agentic RAG pipelines, and standardised tool execution via JSON-RPC~2.0 Model Context Protocol (MCP) servers.
+    \item \textbf{Part~III (Chapters~8--10 --- Collaboration, Frameworks \& Adaptation):} Scales single agents into negotiating teams via FIPA-ACL/A2A protocols, translates workflows across LangGraph, LlamaIndex, AutoGen, and n8n, and optimises weights/prompts through PPO, DPO, GRPO, and DSPy.
+    \item \textbf{Part~IV (Chapters~11--13 --- Engineering Reliability \& Production Scale):} Hardens prototypes against prompt injection via CaMeL dual-LLM separation, Saga rollbacks, and OpenTelemetry CI evaluation harnesses before sizing PagedAttention inference clusters.
+    \item \textbf{Part~V (Chapters~14--15 --- Societal Impact \& Governance):} Applies domain engineering blueprints across Healthcare, Finance, Agritech, and Public Infrastructure while anchoring designs inside DPDP~Act~2023, EU~AI~Act, and Constitutional alignment standards.
+\end{enumerate}
+
+\section{Ten-Point Agency Suitability Diagnostic Check}
+\label{sec:ch1_suitability_diag}
+
+Not every institutional software problem deserves autonomous LLM orchestration. Before commissioning a student team to build a ReAct or Multi-Agent workflow, score candidate workflows along four crisp dimensions:
+\begin{enumerate}
+    \item \textbf{Task Variability:} Does phrasing or document layout change across incoming requests, defying fixed SQL or regex rules?
+    \item \textbf{Multi-Step Tool Dependency:} Does completion require reading live databases, comparing circulars, and dispatching calibrated follow-ups?
+    \item \textbf{Error Reversibility:} Can downstream tool edits be rolled back safely, or must synchronous human sign-off guard irreversible transfers?
+    \item \textbf{Economic Margin:} Does automated triage recover measurably more staff hours than inference and maintenance outlay?
+\end{enumerate}
+
+\begin{tryitbox}[Automated Project Suitability & Tier Recommender]
+Test candidate software ideas programmatically using the diagnostic function below to determine whether plain automation, static RAG, or supervised autonomy fits cleanly.
+\begin{lstlisting}[language=Python]
+def recommend_tier(variability_high, multi_step_tools, high_stakes):
+    if not variability_high and not multi_step_tools:
+        return "DETERMINISTIC_SCRIPT (Zero LLM needed)"
+    if variability_high and not multi_step_tools:
+        return "GROUNDED_RAG_CHATBOT (Citation + Abstention)"
+    if high_stakes:
+        return "SUPERVISED_AGENT_WITH_HITL_GATES"
+    return "BOUNDED_AUTONOMOUS_AGENT"
+
+print("Exam payroll:", recommend_tier(False, False, True))
+print("Policy FAQ  :", recommend_tier(True, False, False))
+print("Fee refund  :", recommend_tier(True, True, True))
+\end{lstlisting}
+\end{tryitbox}
+
+\section{Summary}
+\label{sec:summary_ch1}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+    \item Artificial Intelligence has progressed from rule-based systems and expert systems to machine learning, deep learning, foundation models, and \textbf{Agentic AI}.
+    \item \textbf{Generative AI} produces single-pass outputs in response to prompts, whereas \textbf{Agentic AI} executes continuous \emph{Perceive--Reason--Plan--Act--Observe--Adapt} loops toward explicit goals.
+    \item An \textbf{AI agent} is a modular goal-directed entity; \textbf{Agentic AI} encompasses orchestrated systems with persistent memory, tools, and multi-agent collaboration.
+    \item Engineers must distinguish between the \textbf{symbolic/classical} lineage (verifiable, deterministic) and the \textbf{neural/generative} lineage (flexible, stochastic) to avoid conceptual retrofitting.
+    \item Not every problem requires an agent: teams must choose systematically among \textbf{chatbots}, \textbf{deterministic workflows}, and \textbf{autonomous agents}.
+    \item Autonomy operates across five levels (Tool to Autonomous Actor) paired with \textbf{HITL}, \textbf{HOTL}, and \textbf{HOOTL} oversight.
+    \item In India, Digital Public Infrastructure, multilingual Indic AI (Bhashini, AI4Bharat), frugal SLM deployment, and the DPDP Act~2023 shape practical agentic design.
+    \item Autonomous agency introduces alignment and security risks---including instrumental convergence, semantic privilege escalation, and prompt injection---that require engineering safeguards from day one.
+\end{itemize}
+
+\noindent\textbf{Keywords:} Agentic AI, AI Agent, Generative AI, Proactive Execution, Conceptual Retrofitting, Symbolic Lineage, Neural Lineage, Deterministic Workflow, Levels of Autonomy, Human-in-the-Loop (HITL), Digital Public Infrastructure (DPI).
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\noindent\textbf{Set A: Multiple-Choice and Short Recall (L1--L2, 2 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Which property best distinguishes an Agentic AI system from a standard single-turn LLM? (a) Larger vocabulary size, (b) Continuous perception--planning--action loop with tool feedback, (c) Offline training only, (d) Absence of system prompts.
+    \item What is ``conceptual retrofitting'' in the study of LLM agents? Give a one-sentence definition.
+    \item In the MDP objective $J(\pi_\theta) = \mathbb{E}[\sum_{t=0}^T \gamma^t r(s_t, a_t)]$, what role does the discount factor $\gamma$ play?
+    \item Match each oversight mode (HITL, HOTL, HOOTL) to a suitable university task: (i) archiving daily system logs, (ii) approving a student's fee waiver, (iii) monitoring automated lab-slot bookings.
+    \item Name two Indian digital public infrastructure rails or language initiatives relevant to building population-scale agents.
+    \item Fill in the blank: The architectural analogy in Section~\ref{sec:what_is_ai_agent} describes individual AI agents as \underline{\hspace{2.5cm}} and Agentic AI as \underline{\hspace{2.5cm}}.
+    \item Which autonomy level (L1--L5) best describes an operator that completes reversible password resets end-to-end under strict step budgets?
+    \item Why can chaining two individually authorized read/write API tools create \emph{semantic privilege escalation}?
+\end{enumerate}
+
+\noindent\textbf{Set B: Short-Answer Questions (L2--L3, 5 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Explain the four computational pillars that enable the shift from Generative AI to Agentic AI.
+    \item Compare individual AI agents (``the bricks'') with Agentic AI (``the building'') across scope, memory, and collaboration.
+    \item Why is a deterministic workflow often preferable to an autonomous agent loop for structured enterprise tasks? Give a concrete example.
+    \item Trace how the Campus Assistant handles an exam-eligibility question across a static FAQ chatbot, a 3-node workflow, and an autonomous agent.
+\end{enumerate}
+
+\noindent\textbf{Set C: Practical and Coding Problems (L3--L4, 5--10 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Extend the \texttt{bounded\_agent} Try-It script from Section~\ref{sec:chatbots_workflows_agents} to support two mock tools (\texttt{calendar\_lookup} and \texttt{attendance\_check}) and log every step in an observation trace list.
+    \item Draw a flow diagram contrasting a single-turn RAG chatbot with a 4-step Agentic Campus Assistant handling an exam-registration request.
+    \item Write a 15-line Python policy router that maps incoming university requests into \texttt{HITL}, \texttt{HOTL}, or \texttt{HOOTL} oversight tiers based on action risk level (\texttt{read}, \texttt{draft}, \texttt{financial\_write}).
+\end{enumerate}
+
+\noindent\textbf{Set D: Analysis and Design Questions (L4--L5, 10 Marks Each)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Analyze the ``Specification Challenge'' when moving from prompt engineering a chatbot to deploying an autonomous agent. Propose four concrete engineering controls needed to constrain a Level~3 Campus Placement Agent.
+    \item Evaluate how an Indian municipal grievance-redressal agent could combine Bhashini speech translation, RAG over municipal bylaws, and HITL escalation while respecting the DPDP Act~2023.
+    \item Compare the symbolic/classical AI lineage against the neural/generative lineage on transparency, error recovery, and open-world generalization.
+\end{enumerate}
+
+\noindent\textbf{Set E: Critique and Open-Ended Design (L5--L6, 15 Marks)}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+    \item Critically examine the claim that ``every enterprise software workflow should be replaced by autonomous multi-agent systems.'' Argue for a principled architecture selection rubric across chatbots, deterministic workflows, and bounded agents, supporting your position with failure modes such as semantic privilege escalation and cascading errors.
+    \item Design an end-to-end Level~3 Campus Scholarship Disbursement Agent aligned with Indian Digital Public Infrastructure (DigiLocker document verification + Aadhaar consent + institutional ERP audit), detailing its cycle stages, oversight gates, and failure containment.
+\end{enumerate}
+
+% Unified references for Chapter 1 resolve through references.bib at the end of the textbook.
